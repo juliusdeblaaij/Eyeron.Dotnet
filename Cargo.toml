@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = [
+    "eyeron_ffi",
+    "eyeron_ffi_build",
+]
+
+[workspace.package]
+version = "0.0.2"
+edition = "2021"
+rust-version = "1.85"
+
+[workspace.dependencies]
+interoptopus_csharp = "0.16.6"
+interoptopus = "0.16.6"

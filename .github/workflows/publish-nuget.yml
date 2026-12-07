@@ -1,0 +1,72 @@
+name: Publish NuGet
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 1
+        env:
+          GIT_DEFAULT_HASH: sha256
+          GIT_DEFAULT_REF_FORMAT: reftable
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build Linux native library
+        run: cargo build --package eyeron_ffi --release
+
+      - name: Check Linux native library
+        run: |
+          test -f target/release/libeyeron_ffi.so
+          file target/release/libeyeron_ffi.so
+
+      - name: Pack
+        run: dotnet pack Eyeron.Dotnet/Eyeron.Dotnet.csproj --configuration Release --output artifacts
+
+      - name: Verify native Linux asset
+        shell: bash
+        run: |
+          package="$(find artifacts -maxdepth 1 -name 'Eyeron.Dotnet.*.nupkg' -print -quit)"
+          test -n "$package"
+          unzip -Z1 "$package" |
+            grep -Fx 'runtimes/linux-x64/native/libeyeron_ffi.so'
+
+      - name: Upload Linux native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: eyeron-ffi-linux-x64
+          path: target/release/libeyeron_ffi.so
+
+      - name: Publish to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_SOURCE: ${{ env.NUGET_SOURCE }}
+        shell: bash
+        run: |
+          test -n "$NUGET_API_KEY"
+          package="$(find artifacts -maxdepth 1 -name 'Eyeron.Dotnet.*.nupkg' -print -quit)"
+          dotnet nuget push "$package" \
+            --api-key "$NUGET_API_KEY" \
+            --source "$NUGET_SOURCE" \
+            --skip-duplicate
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-package
+          path: artifacts/Eyeron.Dotnet.*.nupkg

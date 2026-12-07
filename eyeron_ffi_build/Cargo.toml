@@ -1,0 +1,17 @@
+[package]
+name = "eyeron_ffi_build"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "library"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+eyeron_ffi = { path = "../eyeron_ffi" }
+
+[build-dependencies]
+eyeron_ffi = { path = "../eyeron_ffi" }
+interoptopus_csharp.workspace = true

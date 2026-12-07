@@ -1,0 +1,14 @@
+[package]
+name = "eyeron_ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+# Use cdylib / staticlib for C ABI / P/Invoke, or rlib if consumed by Rust crates
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+eyeron = { git = "https://github.com/eyereasoner/eyeron.git", tag = "v0.9.3", default-features = false }
+interoptopus.workspace = true

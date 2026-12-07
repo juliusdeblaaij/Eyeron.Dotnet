@@ -1,0 +1,45 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>Eyeron.Dotnet</PackageId>
+    <Authors>Julius de Blaaij</Authors>
+    <Company>Julius de Blaaij</Company>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <CargoWorkspaceDirectory>$(MSBuildThisFileDirectory)..</CargoWorkspaceDirectory>
+    <CargoProfile Condition="'$(Configuration)' == 'Release'">release</CargoProfile>
+    <CargoProfile Condition="'$(CargoProfile)' == ''">debug</CargoProfile>
+    <NativeRuntimeIdentifier>$(NETCoreSdkRuntimeIdentifier)</NativeRuntimeIdentifier>
+    <NativeLibraryFileName Condition="$(NativeRuntimeIdentifier.StartsWith('win-'))">eyeron_ffi.dll</NativeLibraryFileName>
+    <NativeLibraryFileName Condition="$(NativeRuntimeIdentifier.StartsWith('osx-'))">libeyeron_ffi.dylib</NativeLibraryFileName>
+    <NativeLibraryFileName Condition="'$(NativeLibraryFileName)' == ''">libeyeron_ffi.so</NativeLibraryFileName>
+    <NativeLibraryPath>$(CargoWorkspaceDirectory)/target/$(CargoProfile)/$(NativeLibraryFileName)</NativeLibraryPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None
+      Include="$(NativeLibraryPath)"
+      Pack="true"
+      PackagePath="runtimes/$(NativeRuntimeIdentifier)/native/"
+      CopyToOutputDirectory="PreserveNewest"
+      Visible="false" />
+  </ItemGroup>
+
+  <Target
+    Name="BuildNativeLibrary"
+    BeforeTargets="PrepareForBuild"
+    Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec
+      Command="cargo build --package eyeron_ffi --profile $(CargoProfile)"
+      WorkingDirectory="$(CargoWorkspaceDirectory)" />
+  </Target>
+
+</Project>

@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Eyeron.Dotnet'">
+    <CargoWorkspaceManifest>$(MSBuildThisFileDirectory)Cargo.toml</CargoWorkspaceManifest>
+    <CargoWorkspaceVersion>$([System.Text.RegularExpressions.Regex]::Match(
+      $([System.IO.File]::ReadAllText('$(CargoWorkspaceManifest)')),
+      '(?m)^\[workspace\.package\][^\r\n]*(?:\r?\n(?!\[)[^\r\n]*)*?^[ \t]*version[ \t]*=[ \t]*"([^"]+)"').Groups[1].Value)</CargoWorkspaceVersion>
+    <Version Condition="'$(CargoWorkspaceVersion)' != ''">$(CargoWorkspaceVersion)</Version>
+  </PropertyGroup>
+
+  <Target
+    Name="ValidateCargoWorkspaceVersion"
+    BeforeTargets="GetAssemblyVersion;GenerateNuspec"
+    Condition="'$(MSBuildProjectName)' == 'Eyeron.Dotnet'">
+    <Error
+      Condition="'$(CargoWorkspaceVersion)' == ''"
+      Text="Could not read version from [workspace.package] in $(CargoWorkspaceManifest)." />
+  </Target>
+</Project>

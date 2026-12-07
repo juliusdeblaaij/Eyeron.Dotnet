@@ -1,0 +1,33 @@
+# Environment variables and secrets
+.env
+.env.*
+*.env
+*.env.*
+.secrets
+.secrets.*
+*.secrets
+*.secrets.*
+
+# Rust build artifacts
+/target/
+
+# Generated C# bindings
+/eyeron_ffi_build/bindings/
+
+# IDE and editor files
+/.idea/
+/.vscode/
+*.user
+
+# OS files
+.DS_Store
+
+# Code analsysis
+.repowise
+.claude
+
+**/obj/
+**/bin/
+
+**/Interop.cs
+**/Interop.*.cs
