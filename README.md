@@ -16,19 +16,20 @@ MSBuild reads the resulting workspace version when building or packing `Eyeron.D
 
 ## Building the NuGet package
 
-Build the native Linux library and pack the package with:
-
 ```bash
-cargo build --package eyeron_ffi --release
-dotnet pack Eyeron.Dotnet/Eyeron.Dotnet.csproj -c Release
+act workflow_dispatch \
+    --workflows .github/workflows/publish-nuget.yml \
+    --container-daemon-socket "unix://$XDG_RUNTIME_DIR/podman/podman.sock" \
+    --env-file .act.env \
+    --secret-file .act.secrets \
+    --artifact-server-path /tmp/act-artifacts
 ```
 
-The publishing workflow runs the Cargo and .NET commands separately and uploads
-`target/release/libeyeron_ffi.so` as the `eyeron-ffi-linux-x64` workflow artifact. MSBuild also
-builds the `eyeron_ffi` Rust crate when needed and packs the resulting native library under
-`runtimes/<runtime-identifier>/native/`. The package therefore contains the native asset for the
-runtime of the machine that runs `dotnet pack`.
+### ENV files
+.act.env
+NUGET_SOURCE=http://localhost:5000/v3/index.json # Local Nuget feed, i.e. using Bagetter
+NUGET_ALLOW_INSECURE_CONNECTIONS=true # Unless local Nueget feed uses HTTPS
 
-The publishing workflow verifies that the Linux package contains
-`runtimes/linux-x64/native/libeyeron_ffi.so`. GitHub Actions publishes the NuGet package to
-NuGet.org and requires the `NUGET_API_KEY` repository secret.
+.act.secrets
+NUGET_API_KEY=your-api-key
+GITHUB_TOKEN=github_PAT
