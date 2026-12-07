@@ -18,9 +18,6 @@ jobs:
         with:
           ref: ${{ github.ref }}
           fetch-depth: 1
-        env:
-          GIT_DEFAULT_HASH: sha256
-          GIT_DEFAULT_REF_FORMAT: reftable
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -55,15 +52,24 @@ jobs:
       - name: Publish to NuGet.org
         env:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-          NUGET_SOURCE: ${{ env.NUGET_SOURCE }}
+          NUGET_SOURCE: ${{ env.NUGET_SOURCE || 'https://api.nuget.org/v3/index.json' }}
+          NUGET_ALLOW_INSECURE_CONNECTIONS: ${{ env.NUGET_ALLOW_INSECURE_CONNECTIONS || 'false' }}
         shell: bash
         run: |
           test -n "$NUGET_API_KEY"
           package="$(find artifacts -maxdepth 1 -name 'Eyeron.Dotnet.*.nupkg' -print -quit)"
+          test -n "$package"
+
+          allow_insecure_args=()
+          if [[ "$NUGET_ALLOW_INSECURE_CONNECTIONS" == "true" ]]; then
+            allow_insecure_args+=(--allow-insecure-connections)
+          fi
+
           dotnet nuget push "$package" \
             --api-key "$NUGET_API_KEY" \
             --source "$NUGET_SOURCE" \
-            --skip-duplicate
+            --skip-duplicate \
+            "${allow_insecure_args[@]}"
 
       - name: Upload package
         uses: actions/upload-artifact@v4
