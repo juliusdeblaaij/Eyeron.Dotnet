@@ -31,3 +31,5 @@
 
 **/Interop.cs
 **/Interop.*.cs
+
+*.log

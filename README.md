@@ -16,20 +16,43 @@ MSBuild reads the resulting workspace version when building or packing `Eyeron.D
 
 ## Building the NuGet package
 
+The release workflow builds native libraries for Linux, Windows, and macOS on both x64 and ARM64,
+then packs all six binaries into one NuGet package. Run the complete workflow on GitHub Actions so
+each binary is compiled on a matching runner.
+
+For a local host-only package, install the Rust toolchain and build with:
+
+```bash
+dotnet pack Eyeron.Dotnet/Eyeron.Dotnet.csproj \
+    --configuration Release \
+    --output artifacts
+```
+
+This local package contains only the current host runtime asset and is intended for testing, not
+publishing.
+
+`act` can validate the workflow structure, but it cannot reproduce the Windows, macOS, or ARM64
+hosted-runner matrix:
+
 ```bash
 act workflow_dispatch \
     --workflows .github/workflows/publish-nuget.yml \
-    --container-daemon-socket "unix://$XDG_RUNTIME_DIR/podman/podman.sock" \
     --env-file .act.env \
-    --secret-file .act.secrets \
-    --artifact-server-path /tmp/act-artifacts
+    --secret-file .act.secrets
 ```
 
-### ENV files
-.act.env
+### Local feed environment files
+
+`.act.env`:
+
+```dotenv
 NUGET_SOURCE=http://localhost:5000/v3/index.json # Local Nuget feed, i.e. using Bagetter
 NUGET_ALLOW_INSECURE_CONNECTIONS=true # Unless local Nueget feed uses HTTPS
+```
 
-.act.secrets
+`.act.secrets`:
+
+```dotenv
 NUGET_API_KEY=your-api-key
 GITHUB_TOKEN=github_PAT
+```

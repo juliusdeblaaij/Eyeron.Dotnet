@@ -30,13 +30,47 @@
       Pack="true"
       PackagePath="runtimes/$(NativeRuntimeIdentifier)/native/"
       CopyToOutputDirectory="PreserveNewest"
+      Condition="'$(NativePackageRoot)' == '' And Exists('$(NativeLibraryPath)')"
       Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(NativePackageRoot)' != ''">
+    <None
+      Include="$(NativePackageRoot)/linux-x64/libeyeron_ffi.so"
+      Pack="true"
+      PackagePath="runtimes/linux-x64/native/"
+      Condition="Exists('$(NativePackageRoot)/linux-x64/libeyeron_ffi.so')" />
+    <None
+      Include="$(NativePackageRoot)/linux-arm64/libeyeron_ffi.so"
+      Pack="true"
+      PackagePath="runtimes/linux-arm64/native/"
+      Condition="Exists('$(NativePackageRoot)/linux-arm64/libeyeron_ffi.so')" />
+    <None
+      Include="$(NativePackageRoot)/win-x64/eyeron_ffi.dll"
+      Pack="true"
+      PackagePath="runtimes/win-x64/native/"
+      Condition="Exists('$(NativePackageRoot)/win-x64/eyeron_ffi.dll')" />
+    <None
+      Include="$(NativePackageRoot)/win-arm64/eyeron_ffi.dll"
+      Pack="true"
+      PackagePath="runtimes/win-arm64/native/"
+      Condition="Exists('$(NativePackageRoot)/win-arm64/eyeron_ffi.dll')" />
+    <None
+      Include="$(NativePackageRoot)/osx-x64/libeyeron_ffi.dylib"
+      Pack="true"
+      PackagePath="runtimes/osx-x64/native/"
+      Condition="Exists('$(NativePackageRoot)/osx-x64/libeyeron_ffi.dylib')" />
+    <None
+      Include="$(NativePackageRoot)/osx-arm64/libeyeron_ffi.dylib"
+      Pack="true"
+      PackagePath="runtimes/osx-arm64/native/"
+      Condition="Exists('$(NativePackageRoot)/osx-arm64/libeyeron_ffi.dylib')" />
   </ItemGroup>
 
   <Target
     Name="BuildNativeLibrary"
     BeforeTargets="PrepareForBuild"
-    Condition="'$(DesignTimeBuild)' != 'true'">
+    Condition="'$(DesignTimeBuild)' != 'true' And '$(BuildNativeLibraryEnabled)' != 'false'">
     <Exec
       Command="cargo build --package eyeron_ffi --profile $(CargoProfile)"
       WorkingDirectory="$(CargoWorkspaceDirectory)" />
