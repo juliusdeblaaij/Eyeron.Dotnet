@@ -2,17 +2,26 @@
 Eyeron.Dotnet is a wrapper around the [Eyeron](https://github.com/eyereasoner/eyeron/tree/main) reasoner.
 It offers native bindings and helpers to reduce back and forth marshalling and provide additional type information.
 
-## Updating the version
+## Versioning and releases
 
-The Rust workspace version in `Cargo.toml` is the source of truth for both the Rust crates and the
-NuGet package. Install [`cargo-edit`](https://github.com/killercup/cargo-edit) once, then update the
-version with:
+Release versions are calculated by
+[`paulhatch/semantic-version`](https://github.com/marketplace/actions/git-semantic-version) from
+Conventional Commit messages and the latest `v<major>.<minor>.<patch>` Git tag. During CI, the
+calculated version is applied to the Rust workspace with `cargo set-version --workspace`. MSBuild
+then reads that same workspace version when it packs the NuGet package.
+
+The initial release baseline is version `0.0.2`. Before the first run of the semantic-version
+workflow, create and push a matching tag on the commit that produced that release:
 
 ```bash
-cargo set-version --workspace X.Y.Z
+git tag v0.0.2 <release-commit>
+git push origin v0.0.2
 ```
 
-MSBuild reads the resulting workspace version when building or packing `Eyeron.Dotnet`.
+After that baseline exists, normal and `feat:` commits imply patch releases while the project remains
+on `0.x`. A breaking change marked with `!` or `BREAKING CHANGE:` implies a minor release under the
+action's pre-v1 prerelease rules. Tag the calculated version, such as `v0.0.3` or `v0.1.0`, to
+create that release.
 
 ## Building the NuGet package
 

@@ -10,6 +10,59 @@ permissions:
   contents: read
 
 jobs:
+  calculate-version:
+    name: Calculate version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate semantic version
+        id: version
+        uses: paulhatch/semantic-version@v6
+        with:
+          tag_prefix: v
+          version_format: "${major}.${minor}.${patch}"
+          enable_prerelease_mode: true
+
+      - name: Install cargo-edit
+        run: cargo install cargo-edit --locked
+
+      - name: Apply semantic version
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          current_version="$(awk '
+            /^\[workspace\.package\]/ { workspace_package = 1; next }
+            workspace_package && /^\[/ { exit }
+            workspace_package && /^[[:space:]]*version[[:space:]]*=/ {
+              sub(/^[^"]*"/, "")
+              sub(/".*/, "")
+              print
+              exit
+            }
+          ' Cargo.toml)"
+          test -n "$current_version"
+          test -n "$RELEASE_VERSION"
+
+          if [[ "$(printf '%s\n' "$RELEASE_VERSION" "$current_version" | sort -V | head -n 1)" != "$current_version" ]]; then
+            echo "::error::Calculated version $RELEASE_VERSION is older than the Cargo baseline $current_version. Create and push the missing v$current_version release tag."
+            exit 1
+          fi
+
+          cargo set-version --workspace "$RELEASE_VERSION"
+
+      - name: Upload versioned Cargo manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: versioned-cargo-manifest
+          path: Cargo.toml
+
   select-build-mode:
     name: Select build mode
     runs-on: ubuntu-latest
@@ -31,12 +84,20 @@ jobs:
 
   build-native-linux:
     if: needs.select-build-mode.outputs.multi-platform != 'true'
-    needs: select-build-mode
+    needs:
+      - calculate-version
+      - select-build-mode
     name: Build native (linux-x64)
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Restore versioned Cargo manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: versioned-cargo-manifest
+          path: .
 
       - name: Build native library
         shell: bash
@@ -55,7 +116,9 @@ jobs:
 
   build-native-matrix:
     if: needs.select-build-mode.outputs.multi-platform == 'true'
-    needs: select-build-mode
+    needs:
+      - calculate-version
+      - select-build-mode
     name: Build native (${{ matrix.rid }})
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -84,6 +147,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Restore versioned Cargo manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: versioned-cargo-manifest
+          path: .
+
       - name: Build native library
         shell: bash
         run: |
@@ -106,11 +175,13 @@ jobs:
     if: >-
       ${{
         always() &&
+        needs.calculate-version.result == 'success' &&
         needs.select-build-mode.result == 'success' &&
         (needs.build-native-linux.result == 'success' ||
          needs.build-native-matrix.result == 'success')
       }}
     needs:
+      - calculate-version
       - select-build-mode
       - build-native-linux
       - build-native-matrix
@@ -121,6 +192,12 @@ jobs:
         with:
           ref: ${{ github.ref }}
           fetch-depth: 1
+
+      - name: Restore versioned Cargo manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: versioned-cargo-manifest
+          path: .
 
       - name: Restore Linux x64 native library
         uses: actions/cache/restore@v4
