@@ -31,6 +31,10 @@ dotnet pack Eyeron.Dotnet/Eyeron.Dotnet.csproj \
 This local package contains only the current host runtime asset and is intended for testing, not
 publishing.
 
+NuGet.org publishing uses GitHub OIDC trusted publishing. Configure the `NUGET_USER` GitHub Actions
+secret with the NuGet.org profile name, and add a matching trusted-publishing policy for this
+repository on NuGet.org. A long-lived `NUGET_API_KEY` is only needed for a custom NuGet source.
+
 `act` can validate the workflow structure, but it cannot reproduce the Windows, macOS, or ARM64
 hosted-runner matrix:
 

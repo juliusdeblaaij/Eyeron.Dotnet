@@ -100,6 +100,9 @@ jobs:
           enableCrossOsArchive: true
 
   publish:
+    permissions:
+      contents: read
+      id-token: write
     if: >-
       ${{
         always() &&
@@ -209,10 +212,60 @@ jobs:
             grep -Fx "$asset" <<<"$contents"
           done
 
+      - name: Resolve NuGet source
+        id: nuget-source
+        env:
+          REQUESTED_NUGET_SOURCE: ${{ env.NUGET_SOURCE || 'https://api.nuget.org/v3/index.json' }}
+        shell: bash
+        run: |
+          echo "source=$REQUESTED_NUGET_SOURCE" >> "$GITHUB_OUTPUT"
+          if [[ "$REQUESTED_NUGET_SOURCE" == "https://api.nuget.org/v3/index.json" ]]; then
+            echo "is-nuget-org=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is-nuget-org=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: NuGet login
+        if: steps.nuget-source.outputs.is-nuget-org == 'true'
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Publish to NuGet.org
+        if: steps.nuget-source.outputs.is-nuget-org == 'true'
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          NUGET_SOURCE: ${{ steps.nuget-source.outputs.source }}
+        shell: bash
+        run: |
+          test -n "$NUGET_API_KEY"
+          package="$(find artifacts -maxdepth 1 -name 'Eyeron.Dotnet.*.nupkg' -print -quit)"
+          test -n "$package"
+
+          if push_output="$(dotnet nuget push "$package" \
+            --api-key "$NUGET_API_KEY" \
+            --source "$NUGET_SOURCE" \
+            --skip-duplicate 2>&1)"; then
+            printf '%s\n' "$push_output"
+            if grep -Eqi 'already exists|already contains|duplicate package|skipping duplicate|(^|[^0-9])409([^0-9]|$)' <<<"$push_output"; then
+              echo "::warning::Package version is already published; publishing was skipped."
+            fi
+          else
+            push_status=$?
+            printf '%s\n' "$push_output"
+            if grep -Eqi 'already exists|already contains|duplicate package|skipping duplicate|(^|[^0-9])409([^0-9]|$)' <<<"$push_output"; then
+              echo "::warning::Package version is already published; publishing was skipped."
+              exit 0
+            fi
+            exit "$push_status"
+          fi
+
+      - name: Publish to configured NuGet source
+        if: steps.nuget-source.outputs.is-nuget-org == 'false'
         env:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-          NUGET_SOURCE: ${{ env.NUGET_SOURCE || 'https://api.nuget.org/v3/index.json' }}
+          NUGET_SOURCE: ${{ steps.nuget-source.outputs.source }}
           NUGET_ALLOW_INSECURE_CONNECTIONS: ${{ env.NUGET_ALLOW_INSECURE_CONNECTIONS || 'false' }}
         shell: bash
         run: |
@@ -225,11 +278,24 @@ jobs:
             allow_insecure_args+=(--allow-insecure-connections)
           fi
 
-          dotnet nuget push "$package" \
+          if push_output="$(dotnet nuget push "$package" \
             --api-key "$NUGET_API_KEY" \
             --source "$NUGET_SOURCE" \
             --skip-duplicate \
-            "${allow_insecure_args[@]}"
+            "${allow_insecure_args[@]}" 2>&1)"; then
+            printf '%s\n' "$push_output"
+            if grep -Eqi 'already exists|already contains|duplicate package|skipping duplicate|(^|[^0-9])409([^0-9]|$)' <<<"$push_output"; then
+              echo "::warning::Package version is already published; publishing was skipped."
+            fi
+          else
+            push_status=$?
+            printf '%s\n' "$push_output"
+            if grep -Eqi 'already exists|already contains|duplicate package|skipping duplicate|(^|[^0-9])409([^0-9]|$)' <<<"$push_output"; then
+              echo "::warning::Package version is already published; publishing was skipped."
+              exit 0
+            fi
+            exit "$push_status"
+          fi
 
       - name: Upload package
         uses: actions/upload-artifact@v4
