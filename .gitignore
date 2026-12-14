@@ -33,3 +33,6 @@
 **/Interop.*.cs
 
 *.log
+
+# BenchmarkDotNet results
+/BenchmarkDotNet.Artifacts/
