@@ -4,58 +4,63 @@ on:
   push:
     tags:
       - "v*"
+      - "[0-9]*"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  calculate-version:
-    name: Calculate version
+  resolve-version:
+    name: Resolve tagged version
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      cargo-version: ${{ steps.version.outputs.cargo-version }}
+      nuget-version: ${{ steps.version.outputs.nuget-version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Calculate semantic version
+      - name: Resolve semantic version from tag
         id: version
-        uses: paulhatch/semantic-version@v6
-        with:
-          tag_prefix: v
-          version_format: "${major}.${minor}.${patch}"
-          enable_prerelease_mode: true
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            if ! tag="$(git describe \
+              --tags \
+              --abbrev=0 \
+              --match 'v[0-9]*.[0-9]*.[0-9]*' \
+              --match '[0-9]*.[0-9]*.[0-9]*' \
+              HEAD 2>/dev/null)"; then
+              echo "::error::No reachable semantic-version tag was found on this branch."
+              exit 1
+            fi
+          fi
+
+          tagged_version="${tag#v}"
+          semver_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-SNAPSHOT)?$'
+          if [[ ! "$tagged_version" =~ $semver_pattern ]]; then
+            echo "::error::Tag '$tag' is not a supported semantic version. Expected MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-SNAPSHOT."
+            exit 1
+          fi
+
+          cargo_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          echo "cargo-version=$cargo_version" >> "$GITHUB_OUTPUT"
+          echo "nuget-version=$tagged_version" >> "$GITHUB_OUTPUT"
 
       - name: Install cargo-edit
         run: cargo install cargo-edit --locked
 
-      - name: Apply semantic version
+      - name: Apply Cargo version
         env:
-          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          CARGO_VERSION: ${{ steps.version.outputs.cargo-version }}
         shell: bash
         run: |
-          current_version="$(awk '
-            /^\[workspace\.package\]/ { workspace_package = 1; next }
-            workspace_package && /^\[/ { exit }
-            workspace_package && /^[[:space:]]*version[[:space:]]*=/ {
-              sub(/^[^"]*"/, "")
-              sub(/".*/, "")
-              print
-              exit
-            }
-          ' Cargo.toml)"
-          test -n "$current_version"
-          test -n "$RELEASE_VERSION"
-
-          if [[ "$(printf '%s\n' "$RELEASE_VERSION" "$current_version" | sort -V | head -n 1)" != "$current_version" ]]; then
-            echo "::error::Calculated version $RELEASE_VERSION is older than the Cargo baseline $current_version. Create and push the missing v$current_version release tag."
-            exit 1
-          fi
-
-          cargo set-version --workspace "$RELEASE_VERSION"
+          cargo set-version --workspace "$CARGO_VERSION"
 
       - name: Upload versioned Cargo manifest
         uses: actions/upload-artifact@v4
@@ -85,7 +90,7 @@ jobs:
   build-native-linux:
     if: needs.select-build-mode.outputs.multi-platform != 'true'
     needs:
-      - calculate-version
+      - resolve-version
       - select-build-mode
     name: Build native (linux-x64)
     runs-on: ubuntu-24.04
@@ -117,7 +122,7 @@ jobs:
   build-native-matrix:
     if: needs.select-build-mode.outputs.multi-platform == 'true'
     needs:
-      - calculate-version
+      - resolve-version
       - select-build-mode
     name: Build native (${{ matrix.rid }})
     runs-on: ${{ matrix.runner }}
@@ -175,13 +180,13 @@ jobs:
     if: >-
       ${{
         always() &&
-        needs.calculate-version.result == 'success' &&
+        needs.resolve-version.result == 'success' &&
         needs.select-build-mode.result == 'success' &&
         (needs.build-native-linux.result == 'success' ||
          needs.build-native-matrix.result == 'success')
       }}
     needs:
-      - calculate-version
+      - resolve-version
       - select-build-mode
       - build-native-linux
       - build-native-matrix
@@ -258,12 +263,16 @@ jobs:
           dotnet-version: 11.0.x
 
       - name: Pack
-        run: >-
-          dotnet pack Eyeron.Dotnet/Eyeron.Dotnet.csproj
-          --configuration Release
-          --output artifacts
-          -p:BuildNativeLibraryEnabled=false
-          -p:NativePackageRoot="$GITHUB_WORKSPACE/native-assets"
+        env:
+          NUGET_VERSION: ${{ needs.resolve-version.outputs.nuget-version }}
+        shell: bash
+        run: |
+          dotnet pack Eyeron.Dotnet/Eyeron.Dotnet.csproj \
+            --configuration Release \
+            --output artifacts \
+            -p:BuildNativeLibraryEnabled=false \
+            -p:NativePackageRoot="$GITHUB_WORKSPACE/native-assets" \
+            -p:PackageVersion="$NUGET_VERSION"
 
       - name: Verify native assets
         env:

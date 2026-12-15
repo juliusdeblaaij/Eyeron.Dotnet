@@ -11,7 +11,7 @@ For any question about this codebase, call a Repowise tool first (get_answer for
 
 ## Commit message format
 
-Use Conventional Commits so `paulhatch/semantic-version` can determine the SemVer bump:
+Use Conventional Commits for commit history consistency:
 
 ```text
 <type>[optional scope][!]: <description>

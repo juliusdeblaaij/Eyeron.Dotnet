@@ -4,24 +4,26 @@ It offers native bindings and helpers to reduce back and forth marshalling and p
 
 ## Versioning and releases
 
-Release versions are calculated by
-[`paulhatch/semantic-version`](https://github.com/marketplace/actions/git-semantic-version) from
-Conventional Commit messages and the latest `v<major>.<minor>.<patch>` Git tag. During CI, the
-calculated version is applied to the Rust workspace with `cargo set-version --workspace`. MSBuild
-then reads that same workspace version when it packs the NuGet package.
+Git tags are the source of truth for release versions. A release tag must use semantic versioning in
+the form `<major>.<minor>.<patch>` and may have the optional prerelease suffix `-SNAPSHOT`. The
+workflow also accepts a leading `v` for compatibility with existing tags. Major, minor, and patch
+components must not contain leading zeroes.
 
-The initial release baseline is version `0.0.2`. Before the first run of the semantic-version
-workflow, create and push a matching tag on the commit that produced that release:
+When started manually, the workflow searches backward from the selected branch's current commit and
+uses the nearest reachable semantic-version tag. Pushing a version tag uses that tag as the
+selected release version. If no supported tag is reachable, the workflow fails before building or
+publishing.
+
+The version embedded in `Cargo.toml` is always the stable `major.minor.patch` value. The NuGet
+package retains the optional `-SNAPSHOT` suffix. For example, tag `1.2.3-SNAPSHOT` produces Cargo
+version `1.2.3` and NuGet package version `1.2.3-SNAPSHOT`.
+
+Create and push the release tag on the commit to publish:
 
 ```bash
-git tag v0.0.2 <release-commit>
-git push origin v0.0.2
+git tag 1.2.3-SNAPSHOT <release-commit>
+git push origin 1.2.3-SNAPSHOT
 ```
-
-After that baseline exists, normal and `feat:` commits imply patch releases while the project remains
-on `0.x`. A breaking change marked with `!` or `BREAKING CHANGE:` implies a minor release under the
-action's pre-v1 prerelease rules. Tag the calculated version, such as `v0.0.3` or `v0.1.0`, to
-create that release.
 
 ## Building the NuGet package
 
