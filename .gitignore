@@ -28,6 +28,8 @@
 
 **/obj/
 **/bin/
+!/eyeron_ffi_build/src/bin/
+!/eyeron_ffi_build/src/bin/*.rs
 
 **/Interop.cs
 **/Interop.*.cs
