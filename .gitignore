@@ -11,9 +11,6 @@
 # Rust build artifacts
 /target/
 
-# Generated C# bindings
-/eyeron_ffi_build/bindings/
-
 # IDE and editor files
 /.idea/
 /.vscode/
@@ -30,9 +27,6 @@
 **/bin/
 !/eyeron_ffi_build/src/bin/
 !/eyeron_ffi_build/src/bin/*.rs
-
-**/Interop.cs
-**/Interop.*.cs
 
 *.log
 

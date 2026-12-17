@@ -11,5 +11,4 @@ edition = "2021"
 rust-version = "1.85"
 
 [workspace.dependencies]
-interoptopus_csharp = "0.16.6"
-interoptopus = "0.16.6"
+csbindgen = "=1.9.6"

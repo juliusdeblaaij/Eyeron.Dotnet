@@ -2,15 +2,24 @@
 
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Eyeron</AssemblyName>
     <RootNamespace>Eyeron</RootNamespace>
     <Authors>Julius de Blaaij</Authors>
     <AssemblyVersion>0.0.0.1</AssemblyVersion>
     <PackageVersion>0.0.1</PackageVersion>
     <Description>Native bindings for Eyeron N3 reasoner including c# helpers</Description>
+    <NativeLibraryPath>../target/x86_64-unknown-linux-gnu/release/libeyeron_ffi.so</NativeLibraryPath>
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="../target/debug/libeyeron_ffi.so" Pack="true" PackagePath="runtimes/linux-x64/native" />
+    <None Include="$(NativeLibraryPath)"
+          Link="runtimes/linux-x64/native/libeyeron_ffi.so"
+          TargetPath="runtimes/linux-x64/native/libeyeron_ffi.so"
+          Pack="true"
+          PackagePath="runtimes/linux-x64/native/libeyeron_ffi.so"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
 </Project>

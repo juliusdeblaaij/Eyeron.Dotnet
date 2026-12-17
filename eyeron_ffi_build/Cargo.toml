@@ -9,9 +9,5 @@ publish = false
 name = "library"
 crate-type = ["cdylib", "rlib"]
 
-[dependencies]
-eyeron_ffi = { path = "../eyeron_ffi" }
-
 [build-dependencies]
-eyeron_ffi = { path = "../eyeron_ffi" }
-interoptopus_csharp.workspace = true
+csbindgen.workspace = true

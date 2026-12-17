@@ -11,4 +11,3 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 eyeron = { git = "https://github.com/eyereasoner/eyeron.git", tag = "v0.9.3", default-features = false }
-interoptopus.workspace = true

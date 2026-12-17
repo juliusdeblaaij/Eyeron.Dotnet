@@ -1,0 +1,293 @@
+using System;
+
+namespace Eyeron
+{
+    public readonly struct Optional<T>
+    {
+        private readonly bool hasValue;
+        private readonly T value;
+
+        public Optional(T value)
+        {
+            hasValue = true;
+            this.value = value;
+        }
+
+        public bool HasValue => hasValue;
+
+        public T Value
+        {
+            get
+            {
+                if (!hasValue)
+                {
+                    throw new InvalidOperationException("The optional value is absent.");
+                }
+
+                return value;
+            }
+        }
+
+        public static Optional<T> None => default;
+
+        public T GetValueOrDefault()
+        {
+            return hasValue ? value : default;
+        }
+
+        public static Optional<T> Some(T value)
+        {
+            return new Optional<T>(value);
+        }
+    }
+
+    public readonly struct Prefix
+    {
+        public Prefix(string name, string iri)
+        {
+            Name = name;
+            Iri = iri;
+        }
+
+        public string Name { get; }
+        public string Iri { get; }
+    }
+
+    public readonly struct SourceRef
+    {
+        public SourceRef(string label, ulong line)
+        {
+            Label = label;
+            Line = line;
+        }
+
+        public string Label { get; }
+        public ulong Line { get; }
+    }
+
+    public readonly struct ProofVariableSource
+    {
+        public ProofVariableSource(string variable, string sourceName)
+        {
+            Variable = variable;
+            SourceName = sourceName;
+        }
+
+        public string Variable { get; }
+        public string SourceName { get; }
+    }
+
+    public readonly struct Literal
+    {
+        public Literal(
+            string text,
+            Optional<string> datatype,
+            Optional<string> language)
+        {
+            Text = text;
+            Datatype = datatype;
+            Language = language;
+        }
+
+        public string Text { get; }
+        public Optional<string> Datatype { get; }
+        public Optional<string> Language { get; }
+    }
+
+    public enum TermKind : uint
+    {
+        Iri,
+        Variable,
+        Blank,
+        Literal,
+        List,
+        Formula,
+    }
+
+    public readonly struct Term
+    {
+        private Term(
+            TermKind kind,
+            Optional<string> text,
+            Optional<Literal> literal,
+            Term[] items,
+            Optional<Graph> formula)
+        {
+            Kind = kind;
+            Text = text;
+            Literal = literal;
+            Items = items ?? Array.Empty<Term>();
+            Formula = formula;
+        }
+
+        public TermKind Kind { get; }
+        public Optional<string> Text { get; }
+        public Optional<Literal> Literal { get; }
+        public Term[] Items { get; }
+        public Optional<Graph> Formula { get; }
+
+        public static Term Iri(string value)
+        {
+            return new Term(
+                TermKind.Iri,
+                Optional<string>.Some(value),
+                Optional<Literal>.None,
+                Array.Empty<Term>(),
+                Optional<Graph>.None);
+        }
+
+        public static Term Variable(string value)
+        {
+            return new Term(
+                TermKind.Variable,
+                Optional<string>.Some(value),
+                Optional<Literal>.None,
+                Array.Empty<Term>(),
+                Optional<Graph>.None);
+        }
+
+        public static Term Blank(string value)
+        {
+            return new Term(
+                TermKind.Blank,
+                Optional<string>.Some(value),
+                Optional<Literal>.None,
+                Array.Empty<Term>(),
+                Optional<Graph>.None);
+        }
+
+        public static Term FromLiteral(Literal literal)
+        {
+            return new Term(
+                TermKind.Literal,
+                Optional<string>.None,
+                Optional<Literal>.Some(literal),
+                Array.Empty<Term>(),
+                Optional<Graph>.None);
+        }
+
+        public static Term List(Term[] items)
+        {
+            if (items == null)
+            {
+                throw new ArgumentNullException(nameof(items));
+            }
+
+            return new Term(
+                TermKind.List,
+                Optional<string>.None,
+                Optional<Literal>.None,
+                items,
+                Optional<Graph>.None);
+        }
+
+        public static Term FromFormula(Graph graph)
+        {
+            return new Term(
+                TermKind.Formula,
+                Optional<string>.None,
+                Optional<Literal>.None,
+                Array.Empty<Term>(),
+                Optional<Graph>.Some(graph));
+        }
+    }
+
+    public readonly struct Triple
+    {
+        public Triple(Term subject, Term predicate, Term objectTerm)
+        {
+            Subject = subject;
+            Predicate = predicate;
+            ObjectTerm = objectTerm;
+        }
+
+        public Term Subject { get; }
+        public Term Predicate { get; }
+        public Term ObjectTerm { get; }
+    }
+
+    public readonly struct FactSource
+    {
+        public FactSource(Triple triple, SourceRef source)
+        {
+            Triple = triple;
+            Source = source;
+        }
+
+        public Triple Triple { get; }
+        public SourceRef Source { get; }
+    }
+
+    public readonly struct Graph
+    {
+        public Graph(string[] universals, string[] existentials, Triple[] triples)
+        {
+            Universals = universals ?? Array.Empty<string>();
+            Existentials = existentials ?? Array.Empty<string>();
+            Triples = triples ?? Array.Empty<Triple>();
+        }
+
+        public string[] Universals { get; }
+        public string[] Existentials { get; }
+        public Triple[] Triples { get; }
+    }
+
+    public readonly struct Rule
+    {
+        public Rule(
+            Graph premise,
+            Graph conclusion,
+            bool isForward,
+            bool isQuery,
+            bool isFuse,
+            Optional<SourceRef> source,
+            ProofVariableSource[] proofVariableSourceNames)
+        {
+            Premise = premise;
+            Conclusion = conclusion;
+            IsForward = isForward;
+            IsQuery = isQuery;
+            IsFuse = isFuse;
+            Source = source;
+            ProofVariableSourceNames =
+                proofVariableSourceNames ?? Array.Empty<ProofVariableSource>();
+        }
+
+        public Graph Premise { get; }
+        public Graph Conclusion { get; }
+        public bool IsForward { get; }
+        public bool IsQuery { get; }
+        public bool IsFuse { get; }
+        public Optional<SourceRef> Source { get; }
+        public ProofVariableSource[] ProofVariableSourceNames { get; }
+    }
+
+    public readonly struct Document
+    {
+        public Document(
+            Prefix[] prefixes,
+            Optional<string> baseIri,
+            Triple[] facts,
+            string[] universals,
+            string[] existentials,
+            FactSource[] factSources,
+            Rule[] rules)
+        {
+            Prefixes = prefixes ?? Array.Empty<Prefix>();
+            BaseIri = baseIri;
+            Facts = facts ?? Array.Empty<Triple>();
+            Universals = universals ?? Array.Empty<string>();
+            Existentials = existentials ?? Array.Empty<string>();
+            FactSources = factSources ?? Array.Empty<FactSource>();
+            Rules = rules ?? Array.Empty<Rule>();
+        }
+
+        public Prefix[] Prefixes { get; }
+        public Optional<string> BaseIri { get; }
+        public Triple[] Facts { get; }
+        public string[] Universals { get; }
+        public string[] Existentials { get; }
+        public FactSource[] FactSources { get; }
+        public Rule[] Rules { get; }
+    }
+}
