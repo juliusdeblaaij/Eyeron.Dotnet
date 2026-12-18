@@ -26,6 +26,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "Graph",
             "Rule",
             "RuleSlice",
+            "CompletionStatus",
+            "ReasonerLimit",
+            "ReasonerLimitSlice",
+            "ReasonerErrorKind",
+            "ReasonerError",
+            "ReasonerErrorSlice",
+            "ReasonerStatistics",
+            "ReasonerBinding",
+            "ReasonerBindingSlice",
+            "DerivedFact",
+            "DerivedFactSlice",
+            "InvalidatedAssumption",
+            "FiredFuse",
+            "ReasonResult",
         ])
         .generate_csharp_file("../Eyeron.Dotnet/NativeMethods.g.cs")?;
 

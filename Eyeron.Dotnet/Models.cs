@@ -1,7 +1,9 @@
 using System;
+using Newtonsoft.Json;
 
 namespace Eyeron
 {
+    [JsonConverter(typeof(OptionalJsonConverter))]
     public readonly struct Optional<T>
     {
         private readonly bool hasValue;
@@ -38,6 +40,59 @@ namespace Eyeron
         public static Optional<T> Some(T value)
         {
             return new Optional<T>(value);
+        }
+    }
+
+    internal sealed class OptionalJsonConverter : JsonConverter
+    {
+        public override bool CanConvert(Type objectType)
+        {
+            return objectType.IsGenericType
+                && objectType.GetGenericTypeDefinition() == typeof(Optional<>);
+        }
+
+        public override void WriteJson(
+            JsonWriter writer,
+            object value,
+            JsonSerializer serializer)
+        {
+            if (value == null)
+            {
+                writer.WriteNull();
+                return;
+            }
+
+            var optionalType = value.GetType();
+            var hasValue = (bool)optionalType
+                .GetProperty(nameof(Optional<object>.HasValue))
+                .GetValue(value);
+
+            if (!hasValue)
+            {
+                writer.WriteNull();
+                return;
+            }
+
+            var optionalValue = optionalType
+                .GetProperty(nameof(Optional<object>.Value))
+                .GetValue(value);
+            serializer.Serialize(writer, optionalValue);
+        }
+
+        public override object ReadJson(
+            JsonReader reader,
+            Type objectType,
+            object existingValue,
+            JsonSerializer serializer)
+        {
+            if (reader.TokenType == JsonToken.Null)
+            {
+                return Activator.CreateInstance(objectType);
+            }
+
+            var valueType = objectType.GetGenericArguments()[0];
+            var value = serializer.Deserialize(reader, valueType);
+            return Activator.CreateInstance(objectType, value);
         }
     }
 
@@ -260,6 +315,167 @@ namespace Eyeron
         public bool IsFuse { get; }
         public Optional<SourceRef> Source { get; }
         public ProofVariableSource[] ProofVariableSourceNames { get; }
+    }
+
+    public enum CompletionStatus : uint
+    {
+        Complete = 0,
+        Incomplete = 1,
+    }
+
+    public enum ReasonerLimit : uint
+    {
+        Iterations = 0,
+        MatchSteps = 1,
+        BackwardDepth = 2,
+        BackwardSolutionsPerGoal = 3,
+        TermSize = 4,
+        TermDepth = 5,
+        SchedulingSearch = 6,
+    }
+
+    public enum ReasonerErrorKind : uint
+    {
+        ConsistencyCheck = 0,
+        UnsupportedBuiltin = 1,
+    }
+
+    public readonly struct ReasonerError
+    {
+        public ReasonerError(
+            ReasonerErrorKind kind,
+            Optional<string> builtin,
+            Triple premise,
+            string detail)
+        {
+            Kind = kind;
+            Builtin = builtin;
+            Premise = premise;
+            Detail = detail;
+        }
+
+        public ReasonerErrorKind Kind { get; }
+        public Optional<string> Builtin { get; }
+        public Triple Premise { get; }
+        public string Detail { get; }
+    }
+
+    public readonly struct ReasonerStatistics
+    {
+        public ReasonerStatistics(ulong iterations, ulong matchSteps)
+        {
+            Iterations = iterations;
+            MatchSteps = matchSteps;
+        }
+
+        public ulong Iterations { get; }
+        public ulong MatchSteps { get; }
+    }
+
+    public readonly struct ReasonerBinding
+    {
+        public ReasonerBinding(string variable, Term value)
+        {
+            Variable = variable;
+            Value = value;
+        }
+
+        public string Variable { get; }
+        public Term Value { get; }
+    }
+
+    public readonly struct DerivedFact
+    {
+        public DerivedFact(
+            Triple fact,
+            Rule rule,
+            Triple[] premises,
+            ReasonerBinding[] bindings)
+        {
+            Fact = fact;
+            Rule = rule;
+            Premises = premises ?? Array.Empty<Triple>();
+            Bindings = bindings ?? Array.Empty<ReasonerBinding>();
+        }
+
+        public Triple Fact { get; }
+        public Rule Rule { get; }
+        public Triple[] Premises { get; }
+        public ReasonerBinding[] Bindings { get; }
+    }
+
+    public readonly struct InvalidatedAssumption
+    {
+        public InvalidatedAssumption(Triple premise, string detail)
+        {
+            Premise = premise;
+            Detail = detail;
+        }
+
+        public Triple Premise { get; }
+        public string Detail { get; }
+    }
+
+    public readonly struct FiredFuse
+    {
+        public FiredFuse(
+            Rule rule,
+            Triple[] instance,
+            Optional<Triple> contradiction,
+            Optional<InvalidatedAssumption> invalidatedAssumption)
+        {
+            Rule = rule;
+            Instance = instance ?? Array.Empty<Triple>();
+            Contradiction = contradiction;
+            InvalidatedAssumption = invalidatedAssumption;
+        }
+
+        public Rule Rule { get; }
+        public Triple[] Instance { get; }
+        public Optional<Triple> Contradiction { get; }
+        public Optional<InvalidatedAssumption> InvalidatedAssumption { get; }
+    }
+
+    public readonly struct ReasonResult
+    {
+        public ReasonResult(
+            CompletionStatus status,
+            ReasonerLimit[] limitsReached,
+            ReasonerError[] errors,
+            ReasonerStatistics statistics,
+            Triple[] explicitFacts,
+            FactSource[] explicitSources,
+            Triple[] derived,
+            Triple[] closure,
+            DerivedFact[] proofs,
+            Rule[] rules,
+            Optional<FiredFuse> fuse)
+        {
+            Status = status;
+            LimitsReached = limitsReached ?? Array.Empty<ReasonerLimit>();
+            Errors = errors ?? Array.Empty<ReasonerError>();
+            Statistics = statistics;
+            Explicit = explicitFacts ?? Array.Empty<Triple>();
+            ExplicitSources = explicitSources ?? Array.Empty<FactSource>();
+            Derived = derived ?? Array.Empty<Triple>();
+            Closure = closure ?? Array.Empty<Triple>();
+            Proofs = proofs ?? Array.Empty<DerivedFact>();
+            Rules = rules ?? Array.Empty<Rule>();
+            Fuse = fuse;
+        }
+
+        public CompletionStatus Status { get; }
+        public ReasonerLimit[] LimitsReached { get; }
+        public ReasonerError[] Errors { get; }
+        public ReasonerStatistics Statistics { get; }
+        public Triple[] Explicit { get; }
+        public FactSource[] ExplicitSources { get; }
+        public Triple[] Derived { get; }
+        public Triple[] Closure { get; }
+        public DerivedFact[] Proofs { get; }
+        public Rule[] Rules { get; }
+        public Optional<FiredFuse> Fuse { get; }
+        public bool IsComplete => Status == CompletionStatus.Complete;
     }
 
     public readonly struct Document

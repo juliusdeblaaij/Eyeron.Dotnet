@@ -18,7 +18,7 @@ namespace Eyeron
             encoderShouldEmitUTF8Identifier: false,
             throwOnInvalidBytes: true);
 
-        public static unsafe string Reason(string input)
+        public static unsafe ReasonResult Reason(string input)
         {
             if (input == null)
             {
@@ -35,7 +35,7 @@ namespace Eyeron
                 try
                 {
                     ThrowIfError(result.status, result.error);
-                    return RequiredString(result.value, "reason result");
+                    return ConvertReasonResult(result.value);
                 }
                 finally
                 {
@@ -80,6 +80,174 @@ namespace Eyeron
                 ConvertStrings(value.existentials),
                 ConvertFactSources(value.fact_sources),
                 ConvertRules(value.rules));
+        }
+
+        private static unsafe ReasonResult ConvertReasonResult(Interop.ReasonResult value)
+        {
+            return new ReasonResult(
+                ConvertCompletionStatus(value.status),
+                ConvertReasonerLimits(value.limits_reached),
+                ConvertReasonerErrors(value.errors),
+                new ReasonerStatistics(
+                    value.statistics.iterations,
+                    value.statistics.match_steps),
+                ConvertTriples(value.@explicit),
+                ConvertFactSources(value.explicit_sources),
+                ConvertTriples(value.derived),
+                ConvertTriples(value.closure),
+                ConvertDerivedFacts(value.proofs),
+                ConvertRules(value.rules),
+                value.fuse == null
+                    ? Optional<FiredFuse>.None
+                    : Optional<FiredFuse>.Some(ConvertFiredFuse(*value.fuse)));
+        }
+
+        private static CompletionStatus ConvertCompletionStatus(
+            Interop.CompletionStatus value)
+        {
+            switch (value)
+            {
+                case Interop.CompletionStatus.Complete:
+                    return CompletionStatus.Complete;
+                case Interop.CompletionStatus.Incomplete:
+                    return CompletionStatus.Incomplete;
+                default:
+                    throw new InvalidOperationException(
+                        "Native reason result has an unknown completion status: "
+                        + value
+                        + ".");
+            }
+        }
+
+        private static unsafe ReasonerLimit[] ConvertReasonerLimits(
+            Interop.ReasonerLimitSlice slice)
+        {
+            ValidateSlice(slice.data == null, slice.length, nameof(slice));
+            var result = new ReasonerLimit[checked((int)slice.length)];
+            for (var index = 0; index < result.Length; index++)
+            {
+                switch (slice.data[index])
+                {
+                    case Interop.ReasonerLimit.Iterations:
+                        result[index] = ReasonerLimit.Iterations;
+                        break;
+                    case Interop.ReasonerLimit.MatchSteps:
+                        result[index] = ReasonerLimit.MatchSteps;
+                        break;
+                    case Interop.ReasonerLimit.BackwardDepth:
+                        result[index] = ReasonerLimit.BackwardDepth;
+                        break;
+                    case Interop.ReasonerLimit.BackwardSolutionsPerGoal:
+                        result[index] = ReasonerLimit.BackwardSolutionsPerGoal;
+                        break;
+                    case Interop.ReasonerLimit.TermSize:
+                        result[index] = ReasonerLimit.TermSize;
+                        break;
+                    case Interop.ReasonerLimit.TermDepth:
+                        result[index] = ReasonerLimit.TermDepth;
+                        break;
+                    case Interop.ReasonerLimit.SchedulingSearch:
+                        result[index] = ReasonerLimit.SchedulingSearch;
+                        break;
+                    default:
+                        throw new InvalidOperationException(
+                            "Native reason result has an unknown limit: "
+                            + slice.data[index]
+                            + ".");
+                }
+            }
+
+            return result;
+        }
+
+        private static unsafe ReasonerError[] ConvertReasonerErrors(
+            Interop.ReasonerErrorSlice slice)
+        {
+            ValidateSlice(slice.data == null, slice.length, nameof(slice));
+            var result = new ReasonerError[checked((int)slice.length)];
+            for (var index = 0; index < result.Length; index++)
+            {
+                var value = slice.data[index];
+                ReasonerErrorKind kind;
+                switch (value.kind)
+                {
+                    case Interop.ReasonerErrorKind.ConsistencyCheck:
+                        kind = ReasonerErrorKind.ConsistencyCheck;
+                        break;
+                    case Interop.ReasonerErrorKind.UnsupportedBuiltin:
+                        kind = ReasonerErrorKind.UnsupportedBuiltin;
+                        break;
+                    default:
+                        throw new InvalidOperationException(
+                            "Native reasoner error has an unknown kind: "
+                            + value.kind
+                            + ".");
+                }
+
+                result[index] = new ReasonerError(
+                    kind,
+                    OptionalString(value.builtin),
+                    ConvertTriple(value.premise),
+                    RequiredString(value.detail, "reasoner error detail"));
+            }
+
+            return result;
+        }
+
+        private static unsafe DerivedFact[] ConvertDerivedFacts(
+            Interop.DerivedFactSlice slice)
+        {
+            ValidateSlice(slice.data == null, slice.length, nameof(slice));
+            var result = new DerivedFact[checked((int)slice.length)];
+            for (var index = 0; index < result.Length; index++)
+            {
+                var value = slice.data[index];
+                result[index] = new DerivedFact(
+                    ConvertTriple(value.fact),
+                    ConvertRule(value.rule),
+                    ConvertTriples(value.premises),
+                    ConvertReasonerBindings(value.bindings));
+            }
+
+            return result;
+        }
+
+        private static unsafe ReasonerBinding[] ConvertReasonerBindings(
+            Interop.ReasonerBindingSlice slice)
+        {
+            ValidateSlice(slice.data == null, slice.length, nameof(slice));
+            var result = new ReasonerBinding[checked((int)slice.length)];
+            for (var index = 0; index < result.Length; index++)
+            {
+                var value = slice.data[index];
+                result[index] = new ReasonerBinding(
+                    RequiredString(value.variable, "reasoner binding variable"),
+                    ConvertTerm(value.value));
+            }
+
+            return result;
+        }
+
+        private static unsafe FiredFuse ConvertFiredFuse(Interop.FiredFuse value)
+        {
+            return new FiredFuse(
+                ConvertRule(value.rule),
+                ConvertTriples(value.instance),
+                value.contradiction == null
+                    ? Optional<Triple>.None
+                    : Optional<Triple>.Some(ConvertTriple(*value.contradiction)),
+                value.invalidated_assumption == null
+                    ? Optional<InvalidatedAssumption>.None
+                    : Optional<InvalidatedAssumption>.Some(
+                        ConvertInvalidatedAssumption(*value.invalidated_assumption)));
+        }
+
+        private static unsafe InvalidatedAssumption ConvertInvalidatedAssumption(
+            Interop.InvalidatedAssumption value)
+        {
+            return new InvalidatedAssumption(
+                ConvertTriple(value.premise),
+                RequiredString(value.detail, "invalidated assumption detail"));
         }
 
         private static unsafe Prefix[] ConvertPrefixes(Interop.PrefixSlice slice)
@@ -205,20 +373,24 @@ namespace Eyeron
             var result = new Rule[checked((int)slice.length)];
             for (var index = 0; index < result.Length; index++)
             {
-                var value = slice.data[index];
-                result[index] = new Rule(
-                    ConvertGraph(value.premise),
-                    ConvertGraph(value.conclusion),
-                    value.is_forward != 0,
-                    value.is_query != 0,
-                    value.is_fuse != 0,
-                    value.source == null
-                        ? Optional<SourceRef>.None
-                        : Optional<SourceRef>.Some(ConvertSourceRef(*value.source)),
-                    ConvertProofVariableSources(value.proof_var_source_names));
+                result[index] = ConvertRule(slice.data[index]);
             }
 
             return result;
+        }
+
+        private static unsafe Rule ConvertRule(Interop.Rule value)
+        {
+            return new Rule(
+                ConvertGraph(value.premise),
+                ConvertGraph(value.conclusion),
+                value.is_forward != 0,
+                value.is_query != 0,
+                value.is_fuse != 0,
+                value.source == null
+                    ? Optional<SourceRef>.None
+                    : Optional<SourceRef>.Some(ConvertSourceRef(*value.source)),
+                ConvertProofVariableSources(value.proof_var_source_names));
         }
 
         private static unsafe ProofVariableSource[] ConvertProofVariableSources(

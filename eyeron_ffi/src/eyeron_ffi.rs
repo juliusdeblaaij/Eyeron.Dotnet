@@ -273,16 +273,141 @@ pub struct Document {
 }
 
 #[repr(C)]
-pub struct StringResult {
-    pub status: u8,
-    pub value: ByteBuffer,
-    pub error: ByteBuffer,
-}
-
-#[repr(C)]
 pub struct DocumentResult {
     pub status: u8,
     pub value: Document,
+    pub error: ByteBuffer,
+}
+
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CompletionStatus {
+    Complete = 0,
+    Incomplete = 1,
+}
+
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReasonerLimit {
+    Iterations = 0,
+    MatchSteps = 1,
+    BackwardDepth = 2,
+    BackwardSolutionsPerGoal = 3,
+    TermSize = 4,
+    TermDepth = 5,
+    SchedulingSearch = 6,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ReasonerLimitSlice {
+    pub data: *mut ReasonerLimit,
+    pub length: u64,
+}
+
+impl_ffi_slice!(ReasonerLimitSlice, ReasonerLimit);
+
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReasonerErrorKind {
+    ConsistencyCheck = 0,
+    UnsupportedBuiltin = 1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ReasonerError {
+    pub kind: ReasonerErrorKind,
+    pub builtin: ByteBuffer,
+    pub premise: Triple,
+    pub detail: ByteBuffer,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ReasonerErrorSlice {
+    pub data: *mut ReasonerError,
+    pub length: u64,
+}
+
+impl_ffi_slice!(ReasonerErrorSlice, ReasonerError);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ReasonerStatistics {
+    pub iterations: u64,
+    pub match_steps: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ReasonerBinding {
+    pub variable: ByteBuffer,
+    pub value: Term,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ReasonerBindingSlice {
+    pub data: *mut ReasonerBinding,
+    pub length: u64,
+}
+
+impl_ffi_slice!(ReasonerBindingSlice, ReasonerBinding);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DerivedFact {
+    pub fact: Triple,
+    pub rule: Rule,
+    pub premises: TripleSlice,
+    pub bindings: ReasonerBindingSlice,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DerivedFactSlice {
+    pub data: *mut DerivedFact,
+    pub length: u64,
+}
+
+impl_ffi_slice!(DerivedFactSlice, DerivedFact);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct InvalidatedAssumption {
+    pub premise: Triple,
+    pub detail: ByteBuffer,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FiredFuse {
+    pub rule: Rule,
+    pub instance: TripleSlice,
+    pub contradiction: *mut Triple,
+    pub invalidated_assumption: *mut InvalidatedAssumption,
+}
+
+#[repr(C)]
+pub struct ReasonResult {
+    pub status: CompletionStatus,
+    pub limits_reached: ReasonerLimitSlice,
+    pub errors: ReasonerErrorSlice,
+    pub statistics: ReasonerStatistics,
+    pub explicit: TripleSlice,
+    pub explicit_sources: FactSourceSlice,
+    pub derived: TripleSlice,
+    pub closure: TripleSlice,
+    pub proofs: DerivedFactSlice,
+    pub rules: RuleSlice,
+    pub fuse: *mut FiredFuse,
+}
+
+#[repr(C)]
+pub struct ReasonResultEnvelope {
+    pub status: u8,
+    pub value: ReasonResult,
     pub error: ByteBuffer,
 }
 
@@ -312,27 +437,61 @@ impl Term {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn reason(input: *const u8, input_length: u64) -> StringResult {
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
-        parse_input(input, input_length)
-            .and_then(|input| eyeron::reason(input).map_err(|error| error.to_string()))
-    }));
-
-    match outcome {
-        Ok(Ok(value)) => StringResult {
-            status: 0,
-            value: ByteBuffer::from_string(value),
-            error: ByteBuffer::empty(),
-        },
-        Ok(Err(error)) => string_error(error),
-        Err(_) => string_error("Eyeron panicked while reasoning".to_string()),
+impl ReasonResult {
+    fn empty() -> Self {
+        Self {
+            status: CompletionStatus::Complete,
+            limits_reached: ReasonerLimitSlice::empty(),
+            errors: ReasonerErrorSlice::empty(),
+            statistics: ReasonerStatistics {
+                iterations: 0,
+                match_steps: 0,
+            },
+            explicit: TripleSlice::empty(),
+            explicit_sources: FactSourceSlice::empty(),
+            derived: TripleSlice::empty(),
+            closure: TripleSlice::empty(),
+            proofs: DerivedFactSlice::empty(),
+            rules: RuleSlice::empty(),
+            fuse: ptr::null_mut(),
+        }
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn reason_result_free(result: StringResult) {
-    drop(result.value.into_vec());
+pub unsafe extern "C" fn reason(input: *const u8, input_length: u64) -> ReasonResultEnvelope {
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        parse_input(input, input_length)
+            .and_then(|input| {
+                let document = if eyeron::is_rdf_message_log(input) {
+                    eyeron::parse_rdf_message_log(input, None)
+                } else {
+                    eyeron::parse_n3(input, None)
+                }
+                .map_err(|error| error.to_string())?;
+
+                Ok(eyeron::reason_document(
+                    &document,
+                    &eyeron::ReasonerOptions::default(),
+                ))
+            })
+            .map(ReasonResult::from)
+    }));
+
+    match outcome {
+        Ok(Ok(value)) => ReasonResultEnvelope {
+            status: 0,
+            value,
+            error: ByteBuffer::empty(),
+        },
+        Ok(Err(error)) => reason_error(error),
+        Err(_) => reason_error("Eyeron panicked while reasoning".to_string()),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn reason_result_free(result: ReasonResultEnvelope) {
+    destroy_reason_result(result.value);
     drop(result.error.into_vec());
 }
 
@@ -379,10 +538,10 @@ unsafe fn parse_input<'a>(input: *const u8, length: u64) -> Result<&'a str, Stri
         .map_err(|_| "input is not valid UTF-8".to_string())
 }
 
-fn string_error(error: String) -> StringResult {
-    StringResult {
+fn reason_error(error: String) -> ReasonResultEnvelope {
+    ReasonResultEnvelope {
         status: 1,
-        value: ByteBuffer::empty(),
+        value: ReasonResult::empty(),
         error: ByteBuffer::from_string(error),
     }
 }
@@ -537,6 +696,153 @@ impl From<ast::Rule> for Rule {
     }
 }
 
+impl From<eyeron::CompletionStatus> for CompletionStatus {
+    fn from(value: eyeron::CompletionStatus) -> Self {
+        match value {
+            eyeron::CompletionStatus::Complete => Self::Complete,
+            eyeron::CompletionStatus::Incomplete => Self::Incomplete,
+        }
+    }
+}
+
+impl From<eyeron::ReasonerLimit> for ReasonerLimit {
+    fn from(value: eyeron::ReasonerLimit) -> Self {
+        match value {
+            eyeron::ReasonerLimit::Iterations => Self::Iterations,
+            eyeron::ReasonerLimit::MatchSteps => Self::MatchSteps,
+            eyeron::ReasonerLimit::BackwardDepth => Self::BackwardDepth,
+            eyeron::ReasonerLimit::BackwardSolutionsPerGoal => Self::BackwardSolutionsPerGoal,
+            eyeron::ReasonerLimit::TermSize => Self::TermSize,
+            eyeron::ReasonerLimit::TermDepth => Self::TermDepth,
+            eyeron::ReasonerLimit::SchedulingSearch => Self::SchedulingSearch,
+        }
+    }
+}
+
+impl From<eyeron::ReasonerError> for ReasonerError {
+    fn from(value: eyeron::ReasonerError) -> Self {
+        match value {
+            eyeron::ReasonerError::ConsistencyCheck { premise, detail } => Self {
+                kind: ReasonerErrorKind::ConsistencyCheck,
+                builtin: ByteBuffer::empty(),
+                premise: premise.into(),
+                detail: ByteBuffer::from_string(detail),
+            },
+            eyeron::ReasonerError::UnsupportedBuiltin {
+                builtin,
+                premise,
+                detail,
+            } => Self {
+                kind: ReasonerErrorKind::UnsupportedBuiltin,
+                builtin: ByteBuffer::from_string(builtin),
+                premise: premise.into(),
+                detail: ByteBuffer::from_string(detail),
+            },
+        }
+    }
+}
+
+impl From<eyeron::ReasonerStatistics> for ReasonerStatistics {
+    fn from(value: eyeron::ReasonerStatistics) -> Self {
+        Self {
+            iterations: u64::try_from(value.iterations).unwrap_or(u64::MAX),
+            match_steps: u64::try_from(value.match_steps).unwrap_or(u64::MAX),
+        }
+    }
+}
+
+impl From<(ast::Name, ast::Term)> for ReasonerBinding {
+    fn from((variable, value): (ast::Name, ast::Term)) -> Self {
+        Self {
+            variable: ByteBuffer::from_string(variable.to_string()),
+            value: value.into(),
+        }
+    }
+}
+
+impl From<eyeron::reasoner::DerivedFact> for DerivedFact {
+    fn from(value: eyeron::reasoner::DerivedFact) -> Self {
+        Self {
+            fact: value.fact.into(),
+            rule: (*value.rule).clone().into(),
+            premises: TripleSlice::from_vec(value.premises.into_iter().map(Triple::from).collect()),
+            bindings: ReasonerBindingSlice::from_vec(
+                value
+                    .bindings
+                    .into_iter()
+                    .map(ReasonerBinding::from)
+                    .collect(),
+            ),
+        }
+    }
+}
+
+impl From<(ast::Triple, String)> for InvalidatedAssumption {
+    fn from((premise, detail): (ast::Triple, String)) -> Self {
+        Self {
+            premise: premise.into(),
+            detail: ByteBuffer::from_string(detail),
+        }
+    }
+}
+
+impl From<eyeron::FiredFuse> for FiredFuse {
+    fn from(value: eyeron::FiredFuse) -> Self {
+        Self {
+            rule: value.rule.into(),
+            instance: TripleSlice::from_vec(value.instance.into_iter().map(Triple::from).collect()),
+            contradiction: value
+                .contradiction
+                .map(|value| Box::into_raw(Box::new(value.into())))
+                .unwrap_or(ptr::null_mut()),
+            invalidated_assumption: value
+                .invalidated_assumption
+                .map(|value| Box::into_raw(Box::new(value.into())))
+                .unwrap_or(ptr::null_mut()),
+        }
+    }
+}
+
+impl From<eyeron::ReasonerResult> for ReasonResult {
+    fn from(value: eyeron::ReasonerResult) -> Self {
+        Self {
+            status: value.status.into(),
+            limits_reached: ReasonerLimitSlice::from_vec(
+                value
+                    .limits_reached
+                    .into_iter()
+                    .map(ReasonerLimit::from)
+                    .collect(),
+            ),
+            errors: ReasonerErrorSlice::from_vec(
+                value.errors.into_iter().map(ReasonerError::from).collect(),
+            ),
+            statistics: value.statistics.into(),
+            explicit: TripleSlice::from_vec(value.explicit.into_iter().map(Triple::from).collect()),
+            explicit_sources: FactSourceSlice::from_vec(
+                value
+                    .explicit_sources
+                    .into_iter()
+                    .map(|(triple, source)| FactSource {
+                        triple: triple.into(),
+                        source: source.into(),
+                    })
+                    .collect(),
+            ),
+            derived: TripleSlice::from_vec(value.derived.into_iter().map(Triple::from).collect()),
+            closure: TripleSlice::from_vec(value.closure.into_iter().map(Triple::from).collect()),
+            proofs: DerivedFactSlice::from_vec(
+                value.proofs.into_iter().map(DerivedFact::from).collect(),
+            ),
+            rules: RuleSlice::from_vec(value.rules.into_iter().map(Rule::from).collect()),
+            fuse: value
+                .fuse
+                .map(|value| Box::into_raw(Box::new(value.into())))
+                .unwrap_or(ptr::null_mut()),
+        }
+    }
+}
+
 impl From<ast::SourceRef> for SourceRef {
     fn from(source: ast::SourceRef) -> Self {
         Self {
@@ -560,15 +866,60 @@ unsafe fn destroy_document(document: Document) {
         destroy_source_ref(fact_source.source);
     }
     for rule in document.rules.into_vec() {
-        destroy_graph(rule.premise);
-        destroy_graph(rule.conclusion);
-        if !rule.source.is_null() {
-            destroy_source_ref(*Box::from_raw(rule.source));
+        destroy_rule(rule);
+    }
+}
+
+unsafe fn destroy_reason_result(value: ReasonResult) {
+    drop(value.limits_reached.into_vec());
+    for error in value.errors.into_vec() {
+        drop(error.builtin.into_vec());
+        destroy_triple(error.premise);
+        drop(error.detail.into_vec());
+    }
+    destroy_triples(value.explicit.into_vec());
+    for fact_source in value.explicit_sources.into_vec() {
+        destroy_triple(fact_source.triple);
+        destroy_source_ref(fact_source.source);
+    }
+    destroy_triples(value.derived.into_vec());
+    destroy_triples(value.closure.into_vec());
+    for proof in value.proofs.into_vec() {
+        destroy_triple(proof.fact);
+        destroy_rule(proof.rule);
+        destroy_triples(proof.premises.into_vec());
+        for binding in proof.bindings.into_vec() {
+            drop(binding.variable.into_vec());
+            destroy_term(binding.value);
         }
-        for source in rule.proof_var_source_names.into_vec() {
-            drop(source.variable.into_vec());
-            drop(source.source_name.into_vec());
+    }
+    for rule in value.rules.into_vec() {
+        destroy_rule(rule);
+    }
+    if !value.fuse.is_null() {
+        let fuse = *Box::from_raw(value.fuse);
+        destroy_rule(fuse.rule);
+        destroy_triples(fuse.instance.into_vec());
+        if !fuse.contradiction.is_null() {
+            destroy_triple(*Box::from_raw(fuse.contradiction));
         }
+        if !fuse.invalidated_assumption.is_null() {
+            let assumption = *Box::from_raw(fuse.invalidated_assumption);
+            destroy_triple(assumption.premise);
+            drop(assumption.detail.into_vec());
+        }
+    }
+}
+
+unsafe fn destroy_rule(rule: Rule) {
+    destroy_graph(rule.premise);
+    destroy_graph(rule.conclusion);
+    if !rule.source.is_null() {
+        destroy_source_ref(*Box::from_raw(rule.source));
+    }
+    for source in rule.proof_var_source_names.into_vec() {
+        drop(source.variable.into_vec());
+        drop(source.source_name.into_vec());
     }
 }
 
@@ -660,6 +1011,27 @@ mod tests {
         let outer = unsafe { facts[0].object_term.list.as_slice() };
         assert_eq!(outer.len(), 2);
         unsafe { document_result_free(result) };
+    }
+
+    #[test]
+    fn reason_exports_structured_result() {
+        let input = r#"
+            @prefix : <http://example.org/socrates#>.
+            :Socrates a :Human.
+            :Human rdfs:subClassOf :Mortal.
+            { ?S a ?A. ?A rdfs:subClassOf ?B. } => { ?S a ?B. }.
+        "#;
+        let result = unsafe { reason(input.as_ptr(), input.len() as u64) };
+        assert_eq!(result.status, 0);
+        assert_eq!(result.value.status, CompletionStatus::Complete);
+        assert!(result.value.fuse.is_null());
+        let explicit = unsafe { result.value.explicit.as_slice() };
+        let derived = unsafe { result.value.derived.as_slice() };
+        let closure = unsafe { result.value.closure.as_slice() };
+        assert_eq!(explicit.len(), 2);
+        assert_eq!(derived.len(), 1);
+        assert_eq!(closure.len(), 3);
+        unsafe { reason_result_free(result) };
     }
 
     #[test]

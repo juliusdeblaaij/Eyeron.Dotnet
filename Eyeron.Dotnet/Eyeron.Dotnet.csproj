@@ -7,12 +7,13 @@
     <RootNamespace>Eyeron</RootNamespace>
     <Authors>Julius de Blaaij</Authors>
     <AssemblyVersion>0.0.0.1</AssemblyVersion>
-    <PackageVersion>0.0.1</PackageVersion>
+    <PackageVersion>0.0.1-SNAPSHOT</PackageVersion>
     <Description>Native bindings for Eyeron N3 reasoner including c# helpers</Description>
     <NativeLibraryPath>../target/x86_64-unknown-linux-gnu/release/libeyeron_ffi.so</NativeLibraryPath>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <None Include="$(NativeLibraryPath)"
           Link="runtimes/linux-x64/native/libeyeron_ffi.so"
           TargetPath="runtimes/linux-x64/native/libeyeron_ffi.so"

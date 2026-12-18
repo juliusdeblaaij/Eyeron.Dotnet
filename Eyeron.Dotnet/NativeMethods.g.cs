@@ -19,10 +19,10 @@ namespace Eyeron.Interop
 
 
         [DllImport(__DllName, EntryPoint = "reason", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        internal static extern StringResult reason(byte* input, ulong input_length);
+        internal static extern ReasonResultEnvelope reason(byte* input, ulong input_length);
 
         [DllImport(__DllName, EntryPoint = "reason_result_free", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        internal static extern void reason_result_free(StringResult result);
+        internal static extern void reason_result_free(ReasonResultEnvelope result);
 
         [DllImport(__DllName, EntryPoint = "parse_n3", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern DocumentResult parse_n3(byte* input, ulong input_length);
@@ -177,18 +177,110 @@ namespace Eyeron.Interop
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    internal unsafe partial struct StringResult
-    {
-        public byte status;
-        public ByteBuffer value;
-        public ByteBuffer error;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     internal unsafe partial struct DocumentResult
     {
         public byte status;
         public Document value;
+        public ByteBuffer error;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ReasonerLimitSlice
+    {
+        public ReasonerLimit* data;
+        public ulong length;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ReasonerError
+    {
+        public ReasonerErrorKind kind;
+        public ByteBuffer builtin;
+        public Triple premise;
+        public ByteBuffer detail;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ReasonerErrorSlice
+    {
+        public ReasonerError* data;
+        public ulong length;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ReasonerStatistics
+    {
+        public ulong iterations;
+        public ulong match_steps;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ReasonerBinding
+    {
+        public ByteBuffer variable;
+        public Term value;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ReasonerBindingSlice
+    {
+        public ReasonerBinding* data;
+        public ulong length;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct DerivedFact
+    {
+        public Triple fact;
+        public Rule rule;
+        public TripleSlice premises;
+        public ReasonerBindingSlice bindings;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct DerivedFactSlice
+    {
+        public DerivedFact* data;
+        public ulong length;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct InvalidatedAssumption
+    {
+        public Triple premise;
+        public ByteBuffer detail;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct FiredFuse
+    {
+        public Rule rule;
+        public TripleSlice instance;
+        public Triple* contradiction;
+        public InvalidatedAssumption* invalidated_assumption;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ReasonResult
+    {
+        public CompletionStatus status;
+        public ReasonerLimitSlice limits_reached;
+        public ReasonerErrorSlice errors;
+        public ReasonerStatistics statistics;
+        public TripleSlice @explicit;
+        public FactSourceSlice explicit_sources;
+        public TripleSlice derived;
+        public TripleSlice closure;
+        public DerivedFactSlice proofs;
+        public RuleSlice rules;
+        public FiredFuse* fuse;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ReasonResultEnvelope
+    {
+        public byte status;
+        public ReasonResult value;
         public ByteBuffer error;
     }
 
@@ -201,6 +293,29 @@ namespace Eyeron.Interop
         Literal = 3,
         List = 4,
         Formula = 5,
+    }
+
+    internal enum CompletionStatus : uint
+    {
+        Complete = 0,
+        Incomplete = 1,
+    }
+
+    internal enum ReasonerLimit : uint
+    {
+        Iterations = 0,
+        MatchSteps = 1,
+        BackwardDepth = 2,
+        BackwardSolutionsPerGoal = 3,
+        TermSize = 4,
+        TermDepth = 5,
+        SchedulingSearch = 6,
+    }
+
+    internal enum ReasonerErrorKind : uint
+    {
+        ConsistencyCheck = 0,
+        UnsupportedBuiltin = 1,
     }
 
 
