@@ -79,7 +79,32 @@ namespace Eyeron
                 ConvertStrings(value.universals),
                 ConvertStrings(value.existentials),
                 ConvertFactSources(value.fact_sources),
-                ConvertRules(value.rules));
+                ConvertRules(value.rules),
+                ConvertParseErrors(value.errors));
+        }
+
+        private static unsafe ParseError[] ConvertParseErrors(
+            Interop.ParseErrorSlice slice)
+        {
+            var result = new ParseError[checked((int)slice.length)];
+            for (var index = 0; index < result.Length; index++)
+            {
+                var error = slice.data[index];
+                var hasLocation = error.has_location != 0;
+                result[index] = new ParseError(
+                    DecodeString(error.message),
+                    hasLocation
+                        ? Optional<ulong>.Some(error.offset)
+                        : Optional<ulong>.None,
+                    hasLocation
+                        ? Optional<ulong>.Some(error.line)
+                        : Optional<ulong>.None,
+                    hasLocation
+                        ? Optional<ulong>.Some(error.column)
+                        : Optional<ulong>.None);
+            }
+
+            return result;
         }
 
         private static unsafe ReasonResult ConvertReasonResult(Interop.ReasonResult value)

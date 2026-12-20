@@ -165,6 +165,23 @@ namespace Eyeron.Interop
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ParseError
+    {
+        public ByteBuffer message;
+        public ulong offset;
+        public ulong line;
+        public ulong column;
+        public byte has_location;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct ParseErrorSlice
+    {
+        public ParseError* data;
+        public ulong length;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal unsafe partial struct Document
     {
         public PrefixSlice prefixes;
@@ -174,6 +191,7 @@ namespace Eyeron.Interop
         public StringSlice existentials;
         public FactSourceSlice fact_sources;
         public RuleSlice rules;
+        public ParseErrorSlice errors;
     }
 
     [StructLayout(LayoutKind.Sequential)]

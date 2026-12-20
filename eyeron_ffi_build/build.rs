@@ -26,6 +26,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "Graph",
             "Rule",
             "RuleSlice",
+            "ParseError",
+            "ParseErrorSlice",
             "CompletionStatus",
             "ReasonerLimit",
             "ReasonerLimitSlice",

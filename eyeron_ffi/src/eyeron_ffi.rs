@@ -262,6 +262,25 @@ impl_ffi_slice!(RuleSlice, Rule);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct ParseError {
+    pub message: ByteBuffer,
+    pub offset: u64,
+    pub line: u64,
+    pub column: u64,
+    pub has_location: u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ParseErrorSlice {
+    pub data: *mut ParseError,
+    pub length: u64,
+}
+
+impl_ffi_slice!(ParseErrorSlice, ParseError);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Document {
     pub prefixes: PrefixSlice,
     pub base_iri: ByteBuffer,
@@ -270,6 +289,7 @@ pub struct Document {
     pub existentials: StringSlice,
     pub fact_sources: FactSourceSlice,
     pub rules: RuleSlice,
+    pub errors: ParseErrorSlice,
 }
 
 #[repr(C)]
@@ -421,6 +441,7 @@ impl Document {
             existentials: StringSlice::empty(),
             fact_sources: FactSourceSlice::empty(),
             rules: RuleSlice::empty(),
+            errors: ParseErrorSlice::empty(),
         }
     }
 }
@@ -498,9 +519,15 @@ pub unsafe extern "C" fn reason_result_free(result: ReasonResultEnvelope) {
 #[no_mangle]
 pub unsafe extern "C" fn parse_n3(input: *const u8, input_length: u64) -> DocumentResult {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        parse_input(input, input_length)
-            .and_then(|input| eyeron::parse_n3(input, None).map_err(|error| error.to_string()))
-            .map(Document::from)
+        parse_input(input, input_length).map(|input| match eyeron::parse_n3(input, None) {
+            Ok(document) => document.into(),
+            Err(error) => {
+                let mut document = Document::empty();
+                document.errors =
+                    ParseErrorSlice::from_vec(vec![ParseError::from_error(error, input)]);
+                document
+            }
+        })
     }));
 
     match outcome {
@@ -554,6 +581,43 @@ fn document_error(error: String) -> DocumentResult {
     }
 }
 
+impl ParseError {
+    fn from_error(error: eyeron::EyeronError, input: &str) -> Self {
+        let location = error
+            .offset
+            .map(|offset| (offset, line_and_column(input, offset)));
+
+        Self {
+            message: ByteBuffer::from_string(error.message),
+            offset: location
+                .map(|(offset, _)| u64::try_from(offset).unwrap_or(u64::MAX))
+                .unwrap_or(0),
+            line: location.map(|(_, (line, _))| line).unwrap_or(0),
+            column: location.map(|(_, (_, column))| column).unwrap_or(0),
+            has_location: u8::from(location.is_some()),
+        }
+    }
+}
+
+fn line_and_column(input: &str, offset: usize) -> (u64, u64) {
+    let mut line = 1_u64;
+    let mut column = 1_u64;
+
+    for (index, character) in input.char_indices() {
+        if index >= offset {
+            break;
+        }
+        if character == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+
+    (line, column)
+}
+
 impl From<ast::Document> for Document {
     fn from(document: ast::Document) -> Self {
         Self {
@@ -585,6 +649,7 @@ impl From<ast::Document> for Document {
                     .collect(),
             ),
             rules: RuleSlice::from_vec(document.rules.into_iter().map(Rule::from).collect()),
+            errors: ParseErrorSlice::empty(),
         }
     }
 }
@@ -868,6 +933,9 @@ unsafe fn destroy_document(document: Document) {
     for rule in document.rules.into_vec() {
         destroy_rule(rule);
     }
+    for error in document.errors.into_vec() {
+        drop(error.message.into_vec());
+    }
 }
 
 unsafe fn destroy_reason_result(value: ReasonResult) {
@@ -1010,6 +1078,27 @@ mod tests {
         let facts = unsafe { result.value.facts.as_slice() };
         let outer = unsafe { facts[0].object_term.list.as_slice() };
         assert_eq!(outer.len(), 2);
+        assert!(unsafe { result.value.errors.as_slice() }.is_empty());
+        unsafe { document_result_free(result) };
+    }
+
+    #[test]
+    fn parse_n3_returns_syntax_errors_in_document() {
+        let input = "@prefix ex: <urn:test:>. ex:Alice ex:friend ex:Bob ex:Carol.";
+        let result = unsafe { parse_n3(input.as_ptr(), input.len() as u64) };
+
+        assert_eq!(result.status, 0);
+        let errors = unsafe { result.value.errors.as_slice() };
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].has_location, 1);
+        assert!(errors[0].offset > 0);
+        assert_eq!(errors[0].line, 1);
+        assert!(errors[0].column > 1);
+        let message = unsafe { errors[0].message.as_slice() };
+        assert!(std::str::from_utf8(message)
+            .unwrap()
+            .contains("expected Dot"));
+
         unsafe { document_result_free(result) };
     }
 

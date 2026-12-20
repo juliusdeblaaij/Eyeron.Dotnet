@@ -488,6 +488,27 @@ namespace Eyeron
             string[] existentials,
             FactSource[] factSources,
             Rule[] rules)
+            : this(
+                prefixes,
+                baseIri,
+                facts,
+                universals,
+                existentials,
+                factSources,
+                rules,
+                Array.Empty<ParseError>())
+        {
+        }
+
+        public Document(
+            Prefix[] prefixes,
+            Optional<string> baseIri,
+            Triple[] facts,
+            string[] universals,
+            string[] existentials,
+            FactSource[] factSources,
+            Rule[] rules,
+            ParseError[] errors)
         {
             Prefixes = prefixes ?? Array.Empty<Prefix>();
             BaseIri = baseIri;
@@ -496,6 +517,7 @@ namespace Eyeron
             Existentials = existentials ?? Array.Empty<string>();
             FactSources = factSources ?? Array.Empty<FactSource>();
             Rules = rules ?? Array.Empty<Rule>();
+            Errors = errors ?? Array.Empty<ParseError>();
         }
 
         public Prefix[] Prefixes { get; }
@@ -505,5 +527,26 @@ namespace Eyeron
         public string[] Existentials { get; }
         public FactSource[] FactSources { get; }
         public Rule[] Rules { get; }
+        public ParseError[] Errors { get; }
+    }
+
+    public readonly struct ParseError
+    {
+        public ParseError(
+            string message,
+            Optional<ulong> offset,
+            Optional<ulong> line,
+            Optional<ulong> column)
+        {
+            Message = message;
+            Offset = offset;
+            Line = line;
+            Column = column;
+        }
+
+        public string Message { get; }
+        public Optional<ulong> Offset { get; }
+        public Optional<ulong> Line { get; }
+        public Optional<ulong> Column { get; }
     }
 }
