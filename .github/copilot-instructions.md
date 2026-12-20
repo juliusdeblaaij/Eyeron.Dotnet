@@ -8,3 +8,12 @@ For any question about this codebase, call a Repowise tool first (get_answer for
 - Never re-run a command to see omitted output; expand the marker instead.
 - For structure-level questions about a large indexed file ("what's in here", "which function handles X"), `get_context(["path"], include=["skeleton"])` returns the file with bodies elided (every signature plus the bodies of the most central symbols) at a fraction of the cost of a full Read.
 <!-- REPOWISE_DISTILL:END -->
+
+# Rust
+
+Rust compilation occurs in distrobox
+distrobox enter rust-dev
+
+# Compatibility
+
+When the current package version is -SNAPSHOT, it may not be compatible with stable releases. It is allowed to make breaking changes but you must mention them in a changelog.

@@ -536,17 +536,23 @@ namespace Eyeron
             string message,
             Optional<ulong> offset,
             Optional<ulong> line,
-            Optional<ulong> column)
+            Optional<ulong> column,
+            Optional<string> symbol,
+            Optional<ulong> length)
         {
             Message = message;
             Offset = offset;
             Line = line;
             Column = column;
+            Symbol = symbol;
+            Length = length;
         }
 
         public string Message { get; }
         public Optional<ulong> Offset { get; }
         public Optional<ulong> Line { get; }
         public Optional<ulong> Column { get; }
+        public Optional<string> Symbol { get; }
+        public Optional<ulong> Length { get; }
     }
 }

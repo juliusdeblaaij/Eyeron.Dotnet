@@ -171,6 +171,8 @@ namespace Eyeron.Interop
         public ulong offset;
         public ulong line;
         public ulong column;
+        public ByteBuffer symbol;
+        public ulong length;
         public byte has_location;
     }
 

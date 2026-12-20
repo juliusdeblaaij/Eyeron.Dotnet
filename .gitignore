@@ -32,3 +32,4 @@
 
 # BenchmarkDotNet results
 /BenchmarkDotNet.Artifacts/
+**/*.nupkg

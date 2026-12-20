@@ -267,6 +267,8 @@ pub struct ParseError {
     pub offset: u64,
     pub line: u64,
     pub column: u64,
+    pub symbol: ByteBuffer,
+    pub length: u64,
     pub has_location: u8,
 }
 
@@ -586,6 +588,10 @@ impl ParseError {
         let location = error
             .offset
             .map(|offset| (offset, line_and_column(input, offset)));
+        let symbol = error
+            .offset
+            .and_then(|offset| offending_symbol(input, offset))
+            .unwrap_or_default();
 
         Self {
             message: ByteBuffer::from_string(error.message),
@@ -594,8 +600,125 @@ impl ParseError {
                 .unwrap_or(0),
             line: location.map(|(_, (line, _))| line).unwrap_or(0),
             column: location.map(|(_, (_, column))| column).unwrap_or(0),
+            length: u64::try_from(symbol.chars().count()).unwrap_or(u64::MAX),
+            symbol: ByteBuffer::from_string(symbol),
             has_location: u8::from(location.is_some()),
         }
+    }
+}
+
+fn offending_symbol(input: &str, offset: usize) -> Option<String> {
+    if offset > input.len() || !input.is_char_boundary(offset) {
+        return None;
+    }
+
+    let boundary = eyeron::lexer::lex(input)
+        .ok()
+        .and_then(|tokens| {
+            let token_index = tokens.iter().position(|token| token.offset == offset)?;
+            tokens
+                .get(token_index + 1)
+                .map(|token| token.offset)
+                .or(Some(input.len()))
+        })
+        .unwrap_or_else(|| lexical_symbol_end(input, offset));
+
+    let source = &input[offset..boundary];
+    let end = if matches!(source.chars().next(), Some('<' | '"' | '\'')) {
+        enclosed_symbol_end(source).unwrap_or(source.len())
+    } else {
+        word_symbol_end(source)
+    };
+
+    Some(source[..end].trim_end().to_string())
+}
+
+fn lexical_symbol_end(input: &str, offset: usize) -> usize {
+    let source = &input[offset..];
+    match source.chars().next() {
+        Some('<' | '"' | '\'') => offset + enclosed_symbol_end(source).unwrap_or(source.len()),
+        Some(character) if matches!(character, '}' | ']' | ')' | ',' | ';' | '|' | '>') => {
+            offset + character.len_utf8()
+        }
+        _ => offset + word_symbol_end(source),
+    }
+}
+
+fn word_symbol_end(source: &str) -> usize {
+    let mut escaped = false;
+    source
+        .char_indices()
+        .find_map(|(index, character)| {
+            if escaped {
+                escaped = false;
+                return None;
+            }
+            if character == '\\' {
+                escaped = true;
+                return None;
+            }
+            (character == '#' || character.is_whitespace()).then_some(index)
+        })
+        .unwrap_or(source.len())
+}
+
+fn enclosed_symbol_end(source: &str) -> Option<usize> {
+    let opener = source.chars().next()?;
+    if opener == '<' {
+        let mut escaped = false;
+        return source
+            .char_indices()
+            .skip(1)
+            .find_map(|(index, character)| {
+                if escaped {
+                    escaped = false;
+                    return None;
+                }
+                if character == '\\' {
+                    escaped = true;
+                }
+                (character == '>').then_some(index + character.len_utf8())
+            });
+    }
+
+    let triple = source.starts_with(&format!("{opener}{opener}{opener}"));
+    let delimiter_length = if triple { 3 } else { 1 };
+    let offset = opener.len_utf8() * delimiter_length;
+    let mut escaped = false;
+    for (index, character) in source[offset..].char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if character == '\\' {
+            escaped = true;
+            continue;
+        }
+        let closing_quote_run = if triple && character == opener {
+            source[offset + index..]
+                .chars()
+                .take_while(|candidate| *candidate == opener)
+                .count()
+        } else {
+            0
+        };
+        if character == opener && (!triple || closing_quote_run >= 3) {
+            let length = if triple {
+                closing_quote_run
+            } else {
+                delimiter_length
+            };
+            return Some(offset + index + opener.len_utf8() * length);
+        }
+        if !triple && matches!(character, '\n' | '\r') {
+            return Some(offset + index);
+        }
+    }
+
+    if offset > source.len() {
+        None
+    } else {
+        Some(source.len())
     }
 }
 
@@ -935,6 +1058,7 @@ unsafe fn destroy_document(document: Document) {
     }
     for error in document.errors.into_vec() {
         drop(error.message.into_vec());
+        drop(error.symbol.into_vec());
     }
 }
 
@@ -1094,10 +1218,71 @@ mod tests {
         assert!(errors[0].offset > 0);
         assert_eq!(errors[0].line, 1);
         assert!(errors[0].column > 1);
+        let symbol = unsafe { errors[0].symbol.as_slice() };
+        assert_eq!(std::str::from_utf8(symbol).unwrap(), "ex:Carol");
+        assert_eq!(errors[0].length, 8);
         let message = unsafe { errors[0].message.as_slice() };
         assert!(std::str::from_utf8(message)
             .unwrap()
             .contains("expected Dot"));
+
+        unsafe { document_result_free(result) };
+    }
+
+    #[test]
+    fn parse_n3_counts_offending_symbol_characters() {
+        let input = "@prefix ex: <urn:test:>. ex:a ex:b ex:c ex:é.";
+        let result = unsafe { parse_n3(input.as_ptr(), input.len() as u64) };
+        let errors = unsafe { result.value.errors.as_slice() };
+
+        assert_eq!(errors.len(), 1);
+        assert_eq!(
+            std::str::from_utf8(unsafe { errors[0].symbol.as_slice() }).unwrap(),
+            "ex:é"
+        );
+        assert_eq!(errors[0].length, 4);
+
+        unsafe { document_result_free(result) };
+    }
+
+    #[test]
+    fn offending_symbol_preserves_escaped_delimiters() {
+        let input = r#"ex:a\#b next"#;
+        assert_eq!(offending_symbol(input, 0).unwrap(), r#"ex:a\#b"#);
+    }
+
+    #[test]
+    fn offending_symbol_preserves_extra_long_string_quotes() {
+        let input = "\"\"\"text\"\"\"\" next";
+        assert_eq!(offending_symbol(input, 0).unwrap(), "\"\"\"text\"\"\"\"");
+    }
+
+    #[test]
+    fn parse_n3_returns_empty_symbol_at_eof() {
+        let input = "@prefix ex: <urn:test:>. ex:a ex:b ex:c";
+        let result = unsafe { parse_n3(input.as_ptr(), input.len() as u64) };
+        let errors = unsafe { result.value.errors.as_slice() };
+
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].offset, input.len() as u64);
+        assert!(unsafe { errors[0].symbol.as_slice() }.is_empty());
+        assert_eq!(errors[0].length, 0);
+
+        unsafe { document_result_free(result) };
+    }
+
+    #[test]
+    fn parse_n3_returns_lexically_invalid_symbol() {
+        let input = "\"unterminated";
+        let result = unsafe { parse_n3(input.as_ptr(), input.len() as u64) };
+        let errors = unsafe { result.value.errors.as_slice() };
+
+        assert_eq!(errors.len(), 1);
+        assert_eq!(
+            std::str::from_utf8(unsafe { errors[0].symbol.as_slice() }).unwrap(),
+            input
+        );
+        assert_eq!(errors[0].length, 13);
 
         unsafe { document_result_free(result) };
     }

@@ -101,6 +101,12 @@ namespace Eyeron
                         : Optional<ulong>.None,
                     hasLocation
                         ? Optional<ulong>.Some(error.column)
+                        : Optional<ulong>.None,
+                    hasLocation
+                        ? Optional<string>.Some(DecodeString(error.symbol))
+                        : Optional<string>.None,
+                    hasLocation
+                        ? Optional<ulong>.Some(error.length)
                         : Optional<ulong>.None);
             }
 
