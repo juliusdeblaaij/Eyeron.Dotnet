@@ -433,6 +433,13 @@ pub struct ReasonResultEnvelope {
     pub error: ByteBuffer,
 }
 
+#[repr(C)]
+pub struct PreparedReasonerResult {
+    pub status: u8,
+    pub value: *mut std::ffi::c_void,
+    pub error: ByteBuffer,
+}
+
 impl Document {
     fn empty() -> Self {
         Self {
@@ -519,6 +526,90 @@ pub unsafe extern "C" fn reason_result_free(result: ReasonResultEnvelope) {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn prepared_reasoner_new(
+    input: *const u8,
+    input_length: u64,
+) -> PreparedReasonerResult {
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        parse_input(input, input_length)
+            .and_then(|input| eyeron::parse_n3(input, None).map_err(|error| error.to_string()))
+            .map(eyeron::PreparedReasoner::new)
+    }));
+
+    match outcome {
+        Ok(Ok(value)) => PreparedReasonerResult {
+            status: 0,
+            value: Box::into_raw(Box::new(value)).cast(),
+            error: ByteBuffer::empty(),
+        },
+        Ok(Err(error)) => prepared_reasoner_error(error),
+        Err(_) => {
+            prepared_reasoner_error("Eyeron panicked while preparing the reasoner".to_string())
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn prepared_reasoner_reason(
+    prepared: *mut std::ffi::c_void,
+    input: *const u8,
+    input_length: u64,
+) -> ReasonResultEnvelope {
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        if prepared.is_null() {
+            return Err("prepared reasoner handle is null".to_string());
+        }
+
+        parse_input(input, input_length)
+            .and_then(|input| {
+                let document = if eyeron::is_rdf_message_log(input) {
+                    eyeron::parse_rdf_message_log(input, None)
+                } else {
+                    eyeron::parse_n3(input, None)
+                }
+                .map_err(|error| error.to_string())?;
+
+                if !document.rules.is_empty() {
+                    return Err(
+                        "prepared reasoner runtime input contains rules; provide rules in the static program"
+                            .to_string(),
+                    );
+                }
+
+                let prepared = &*(prepared as *const eyeron::PreparedReasoner);
+                Ok(prepared.reason(&document, &eyeron::ReasonerOptions::default()))
+            })
+            .map(ReasonResult::from)
+    }));
+
+    match outcome {
+        Ok(Ok(value)) => ReasonResultEnvelope {
+            status: 0,
+            value,
+            error: ByteBuffer::empty(),
+        },
+        Ok(Err(error)) => reason_error(error),
+        Err(_) => reason_error("Eyeron panicked while reasoning".to_string()),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn prepared_reasoner_result_free(result: PreparedReasonerResult) {
+    drop(result.error.into_vec());
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn prepared_reasoner_free(prepared: *mut std::ffi::c_void) {
+    if prepared.is_null() {
+        return;
+    }
+
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        drop(Box::from_raw(prepared.cast::<eyeron::PreparedReasoner>()));
+    }));
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn parse_n3(input: *const u8, input_length: u64) -> DocumentResult {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         parse_input(input, input_length).map(|input| match eyeron::parse_n3(input, None) {
@@ -571,6 +662,14 @@ fn reason_error(error: String) -> ReasonResultEnvelope {
     ReasonResultEnvelope {
         status: 1,
         value: ReasonResult::empty(),
+        error: ByteBuffer::from_string(error),
+    }
+}
+
+fn prepared_reasoner_error(error: String) -> PreparedReasonerResult {
+    PreparedReasonerResult {
+        status: 1,
+        value: ptr::null_mut(),
         error: ByteBuffer::from_string(error),
     }
 }
@@ -1306,6 +1405,60 @@ mod tests {
         assert_eq!(derived.len(), 1);
         assert_eq!(closure.len(), 3);
         unsafe { reason_result_free(result) };
+    }
+
+    #[test]
+    fn prepared_reasoner_reuses_static_program_for_independent_batches() {
+        let program = r#"
+            @prefix : <urn:test:>.
+            :policy :enabled true.
+            { ?entity :input ?value. :policy :enabled true. } =>
+                { ?entity :output ?value. }.
+            { ?entity :output ?value. } log:query
+                { ?entity :output ?value. }.
+        "#;
+        let prepared = unsafe { prepared_reasoner_new(program.as_ptr(), program.len() as u64) };
+        assert_eq!(prepared.status, 0);
+        let handle = prepared.value;
+        unsafe { prepared_reasoner_result_free(prepared) };
+
+        let first_input = "@prefix : <urn:test:>. :first :input 1.";
+        let first = unsafe {
+            prepared_reasoner_reason(handle, first_input.as_ptr(), first_input.len() as u64)
+        };
+        assert_eq!(first.status, 0);
+        let first_derived = unsafe { first.value.derived.as_slice() };
+        assert_eq!(first_derived.len(), 1);
+        assert_eq!(
+            std::str::from_utf8(unsafe { first_derived[0].subject.text.as_slice() }).unwrap(),
+            "urn:test:first"
+        );
+        unsafe { reason_result_free(first) };
+
+        let second_input = "@prefix : <urn:test:>. :second :input 2.";
+        let second = unsafe {
+            prepared_reasoner_reason(handle, second_input.as_ptr(), second_input.len() as u64)
+        };
+        assert_eq!(second.status, 0);
+        let second_derived = unsafe { second.value.derived.as_slice() };
+        assert_eq!(second_derived.len(), 1);
+        assert_eq!(
+            std::str::from_utf8(unsafe { second_derived[0].subject.text.as_slice() }).unwrap(),
+            "urn:test:second"
+        );
+        unsafe { reason_result_free(second) };
+        unsafe { prepared_reasoner_free(handle) };
+    }
+
+    #[test]
+    fn prepared_reasoner_reports_invalid_input_without_creating_a_handle() {
+        let input = "\"unterminated";
+        let result = unsafe { prepared_reasoner_new(input.as_ptr(), input.len() as u64) };
+
+        assert_eq!(result.status, 1);
+        assert!(result.value.is_null());
+        assert!(!unsafe { result.error.as_slice() }.is_empty());
+        unsafe { prepared_reasoner_result_free(result) };
     }
 
     #[test]

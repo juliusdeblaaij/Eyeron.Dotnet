@@ -24,6 +24,18 @@ namespace Eyeron.Interop
         [DllImport(__DllName, EntryPoint = "reason_result_free", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern void reason_result_free(ReasonResultEnvelope result);
 
+        [DllImport(__DllName, EntryPoint = "prepared_reasoner_new", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern PreparedReasonerResult prepared_reasoner_new(byte* input, ulong input_length);
+
+        [DllImport(__DllName, EntryPoint = "prepared_reasoner_reason", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern ReasonResultEnvelope prepared_reasoner_reason(void* prepared, byte* input, ulong input_length);
+
+        [DllImport(__DllName, EntryPoint = "prepared_reasoner_result_free", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern void prepared_reasoner_result_free(PreparedReasonerResult result);
+
+        [DllImport(__DllName, EntryPoint = "prepared_reasoner_free", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern void prepared_reasoner_free(void* prepared);
+
         [DllImport(__DllName, EntryPoint = "parse_n3", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern DocumentResult parse_n3(byte* input, ulong input_length);
 
@@ -301,6 +313,14 @@ namespace Eyeron.Interop
     {
         public byte status;
         public ReasonResult value;
+        public ByteBuffer error;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct PreparedReasonerResult
+    {
+        public byte status;
+        public void* value;
         public ByteBuffer error;
     }
 

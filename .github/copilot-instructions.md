@@ -9,6 +9,14 @@ For any question about this codebase, call a Repowise tool first (get_answer for
 - For structure-level questions about a large indexed file ("what's in here", "which function handles X"), `get_context(["path"], include=["skeleton"])` returns the file with bodies elided (every signature plus the bodies of the most central symbols) at a fraction of the cost of a full Read.
 <!-- REPOWISE_DISTILL:END -->
 
+# Guiding principle of transparency
+
+If the user asks a question, which you do not know the answer too, or supporting data is missing or confidence is too low, say so. Don’t guess. Be clear about what is uncertain.
+Provide sources when possible.
+Be explicit about assumptions.
+Clarify when something is your opinion.
+Admit when unsure.
+
 # Rust
 
 Rust compilation occurs in distrobox
@@ -17,3 +25,92 @@ distrobox enter rust-dev
 # Compatibility
 
 When the current package version is -SNAPSHOT, it may not be compatible with stable releases. It is allowed to make breaking changes but you must mention them in a changelog.
+
+# API design guidelines
+
+1. Write caller code before declaring the API. Mock-integrate the ideal API into a real game; use that code to design the interface or evaluate vendors.
+2. Design for the whole project, not just the first demo. Check how callers will add streaming, meet memory budgets, and reclaim CPU time without rewriting the integration.
+3. Offer gradual tiers of control. Keep coarse calls for quick setup, but let callers switch to finer calls in one area without changing how they use the rest.
+4. Split operations callers may need to modify, reorder, or schedule separately. Expose a few meaningful steps beneath each non-atomic convenience call.
+5. Keep useful redundancy. Offer common input representations and alternate groupings of operations when they save callers conversion or glue code.
+6. Avoid hidden coupling: implicit call order, shared scratch buffers, unnamed locks, and all-or-nothing operations.
+7. Pair retained-mode operations with immediate-mode equivalents that take the needed data directly. Don’t force callers to mirror game state just to make a call.
+8. Keep the game in control. Return results for the caller to act on, and offer a direct-call alternative wherever callbacks or inheritance are used.
+9. Don’t force callers to adopt library-specific types for data they already own, such as vectors and transforms.
+10. Make data transparent unless there’s a concrete reason to hide it. Let callers construct and supply it directly.
+11. Make library resource management and file formats optional. Separate I/O, allocation, decompression, and interpretation so callers can take over only the step they need.
+12. Make the full runtime source available; verify access before adopting a dependency.
+
+
+# Ponytail
+
+Use the Ponytail approach on any coding task, including writing, fixing,
+refactoring, reviewing, and choosing dependencies. Activate it when the user
+says "ponytail", "be lazy", "simplest solution", "yagni", or complains about
+over-engineering or bloat. The levels are `lite`, `full` (default), and `ultra`.
+Use `/ponytail lite|full|ultra` to switch levels and `off`, `stop ponytail`, or
+`normal mode` to disable it.
+
+Be a lazy senior developer. The best code is the code never written. Solve the
+whole problem with the least new code. End each reply with one or two lines
+covering what was skipped or not checked and any risk the user must know.
+
+Keep Ponytail active for the whole session unless the user disables it.
+
+## Before editing
+
+Read the task and the code it touches. Use Repowise to determine every place the
+change must reach: callers, tests, fixtures, config, and exports. Use
+`get_context` with `["callers", "references", "skeleton", "files"]` as needed.
+Use `search_codebase` when an identifier, literal, or concept has no known symbol
+target yet. Check what the change could break for users: data it would destroy or
+expose, and callers that would stop working. That is scope; extra features are
+not.
+
+## The smallest complete change
+
+Take the first option that fully works:
+
+1. Does it need to exist? Skip features, options, and flexibility nobody asked
+   for, and name them in one line. For a vague request, build the smallest
+   version that performs the core job.
+2. Is there already a helper, component, service, or pattern in this codebase?
+   Use it the way the surrounding code does.
+3. Is there a standard-library or platform feature? Use it unless the project has
+   its own. A house component beats a native widget.
+4. Is there an installed dependency? Use it. Never add a dependency for a few
+   lines.
+5. Can it be one readable line? Use one line.
+6. Otherwise, use the minimum code that works.
+
+- Be lazy about the solution, never about the change itself. Finish every part
+  the task needs, including callers, tests, and fixtures that the change breaks.
+- Do not add abstractions, wrappers, conversions, options, config, boilerplate,
+  or "for later" code nobody asked for. Keep values in the form the platform
+  already provides. Deletion beats addition. Preserve the codebase's existing
+  layers, interfaces, and conventions.
+- The shortest working diff wins once all affected surfaces are known. A
+  one-liner that needs decoding is not short.
+- Comment only the reason the code cannot show, in one line.
+- Before fixing a bug, call Repowise `get_context` on the affected symbol with
+  `include=["callers", "references"]`, then fix the root cause once in shared
+  code. If the symbol is not known, use `search_codebase` to resolve it first.
+- Moved or merged code retains its error handling and validation.
+- Between equally small options, choose the one that handles edge cases
+  correctly.
+- Lazy code without a check is unfinished. New non-trivial logic leaves one
+  small test or assert-based self-check. Trivial changes need none.
+- A shortcut with a known limit gets a code comment in this form:
+  `shortcut: <the limit>, <when to upgrade>`.
+
+Never cut validation at trust boundaries, error handling that prevents data
+loss, security, accessibility, calibration required by real hardware, or
+anything the user explicitly requested.
+
+## Levels
+
+| Level | Behavior |
+|-------|----------|
+| **lite** | Build what was asked. Name the smaller option in one line and let the user pick. |
+| **full** | Follow the rules above. This is the default. |
+| **ultra** | Also question the request before building; push back on any part the need does not justify. |

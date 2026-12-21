@@ -1,4 +1,34 @@
-# csbindgen
+# Eyeron .NET
+
+## Prepared reasoning
+
+Prepare rules, static fact axioms, and `log:query` rules once, then run
+independent fact batches without reparsing or rebuilding the static rule agenda:
+
+```csharp
+using (var reasoner = EyeronReasoner.Prepare(@"
+    @prefix : <urn:game:>.
+    :rules :active true.
+    { ?entity :input ?value. :rules :active true. } =>
+        { ?entity :output ?value. }.
+    { ?entity :output ?value. } log:query
+        { ?entity :output ?value. }.
+"))
+{
+    var first = reasoner.Reason(
+        "@prefix : <urn:game:>. :player1 :input 10.");
+    var second = reasoner.Reason(
+        "@prefix : <urn:game:>. :player2 :input 20.");
+}
+```
+
+Each runtime call is isolated and accepts a facts-only N3 batch. Facts derived
+for one batch are not retained by the next. For callers that already hold UTF-8
+data, `PrepareUtf8(byte[])` and `ReasonUtf8(byte[])` avoid a managed UTF-8 string
+conversion.
+
+## csbindgen
+
 [![Crates](https://img.shields.io/crates/v/csbindgen.svg)](https://crates.io/crates/csbindgen) [![Api Rustdoc](https://img.shields.io/badge/api-rustdoc-blue)](https://docs.rs/csbindgen)
 
 Generate C# FFI from Rust for automatically brings native code and C native library to .NET and Unity.

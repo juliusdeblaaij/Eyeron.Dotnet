@@ -14,9 +14,49 @@ namespace Eyeron
 
     public static class EyeronReasoner
     {
-        private static readonly Encoding Utf8 = new UTF8Encoding(
+        internal static readonly Encoding Utf8 = new UTF8Encoding(
             encoderShouldEmitUTF8Identifier: false,
             throwOnInvalidBytes: true);
+
+        public static PreparedReasoner Prepare(string program)
+        {
+            if (program == null)
+            {
+                throw new ArgumentNullException(nameof(program));
+            }
+
+            return PrepareUtf8(Utf8.GetBytes(program));
+        }
+
+        public static unsafe PreparedReasoner PrepareUtf8(byte[] program)
+        {
+            if (program == null)
+            {
+                throw new ArgumentNullException(nameof(program));
+            }
+
+            fixed (byte* inputPointer = program)
+            {
+                var result = Interop.NativeMethods.prepared_reasoner_new(
+                    inputPointer,
+                    checked((ulong)program.Length));
+                try
+                {
+                    ThrowIfError(result.status, result.error);
+                    if (result.value == null)
+                    {
+                        throw new InvalidOperationException(
+                            "Native prepared reasoner returned a null handle.");
+                    }
+
+                    return new PreparedReasoner((IntPtr)result.value);
+                }
+                finally
+                {
+                    Interop.NativeMethods.prepared_reasoner_result_free(result);
+                }
+            }
+        }
 
         public static unsafe ReasonResult Reason(string input)
         {
@@ -113,7 +153,7 @@ namespace Eyeron
             return result;
         }
 
-        private static unsafe ReasonResult ConvertReasonResult(Interop.ReasonResult value)
+        internal static unsafe ReasonResult ConvertReasonResult(Interop.ReasonResult value)
         {
             return new ReasonResult(
                 ConvertCompletionStatus(value.status),
@@ -489,7 +529,7 @@ namespace Eyeron
             return Utf8.GetString(bytes);
         }
 
-        private static unsafe void ThrowIfError(
+        internal static unsafe void ThrowIfError(
             byte status,
             Interop.ByteBuffer error)
         {
