@@ -18,14 +18,25 @@ using (var reasoner = EyeronReasoner.Prepare(@"
     var first = reasoner.Reason(
         "@prefix : <urn:game:>. :player1 :input 10.");
     var second = reasoner.Reason(
-        "@prefix : <urn:game:>. :player2 :input 20.");
+        new[]
+        {
+            new Triple(
+                Term.Iri(":player2"),
+                Term.Iri(":input"),
+                Term.FromLiteral(new Literal(
+                    "20",
+                    Optional<string>.Some("http://www.w3.org/2001/XMLSchema#integer"),
+                    Optional<string>.None))),
+        },
+        new[] { new Prefix("", "urn:game:") });
 }
 ```
 
 Each runtime call is isolated and accepts a facts-only N3 batch. Facts derived
 for one batch are not retained by the next. For callers that already hold UTF-8
-data, `PrepareUtf8(byte[])` and `ReasonUtf8(byte[])` avoid a managed UTF-8 string
-conversion.
+data, `PrepareUtf8(byte[])` and `ReasonUtf8(byte[])` avoid a managed UTF-8
+string conversion. The structured `Reason(Triple[], Prefix[])` overload accepts
+the existing model types and serializes the runtime facts as N3.
 
 ## csbindgen
 
